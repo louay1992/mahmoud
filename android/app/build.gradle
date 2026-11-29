@@ -23,6 +23,8 @@ android {
         admin {
             dimension "app"
             applicationId "app.hhyyw.admin"
+            versionCode 12
+            versionName "1.4.5"
             buildConfigField 'String', 'APP_SCOPE', '"admin"'
             manifestPlaceholders = [appName: "الإدارة", startUrl: appOrigin + "/admin", host: appHost, pathPrefix: "/admin"]
             resValue "string", "app_name", "الإدارة"

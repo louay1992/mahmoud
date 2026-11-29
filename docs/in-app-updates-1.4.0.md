@@ -12,11 +12,11 @@
 
 ## نشر نسخة جديدة
 
-1. ارفع `versionCode` و`versionName` وابنِ APK للتطبيقين من commit معتمد على `main`، ثم وقّعهما **بالشهادة الأصلية** وتحقق من الحزم والإصدارات والتوقيع.
-2. شغّل `npm run prepare:android-release -- --apks /absolute/path/to/signed-apks --source FULL_COMMIT_SHA --notes-file /absolute/path/to/notes.txt`. ينتج `artifacts/android-release/latest.json` و`release-notes.md`.
-3. انشر GitHub Release باسم `android-vVERSION` على commit المصدر نفسه، وأرفق `Delivery-Admin-VERSION.apk` و`Delivery-Captain-VERSION.apk`. تحقق من بصمات الملفات المنشورة بعد تنزيلها.
-4. **بعد** إتاحة الملفين للعامة، حدّث `latest.json` على فرع `android-releases` بالمحتوى المتولد. هذا الفرع مخصص لبيانات الإصدار، ولا يغيّر كود `main`.
-5. نزّل بيان الإصدار الحي وتحقق من رقمَي الإصدار والحجم والبصمات ومطابقة sourceCommit. الإصدار لا يصبح متاحًا للتحديث داخل التطبيقات قبل هذه الخطوة.
+1. ارفع `versionCode` و`versionName` للتطبيق المطلوب وابنِ APK من commit معتمد على `main`، ثم وقّعه **بالشهادة الأصلية** وتحقق من الحزمة والإصدار والتوقيع.
+2. شغّل `npm run prepare:android-release -- --apks /absolute/path/to/signed-apks --source FULL_COMMIT_SHA --notes-file /absolute/path/to/notes.txt`. لإصدار الإداري وحده أضف `--role admin --previous /absolute/path/to/previous-github-manifest.json`، واستخدم بيان `android-releases` السابق حتى يحتفظ الكابتن بملف الإصدار ومصدره. ينتج الأمر `artifacts/android-release/latest.json` و`release-notes.md`.
+3. انشر GitHub Release باسم `android-vVERSION` على commit المصدر نفسه، وأرفق APK الموقع باسم `Delivery-Admin-VERSION.apk` للإداري أو `Delivery-Captain-VERSION.apk` للكابتن. تحقق من بصمات الملفات المنشورة بعد تنزيلها.
+4. **بعد** إتاحة الملفات الجديدة للعامة، حدّث `latest.json` على فرع `android-releases` بالمحتوى المتولد.
+5. نزّل بيان الإصدار الحي وتحقق من رقم الإصدار والحجم والبصمة و`sourceCommit` للتطبيق المحدّث. يتضمن البيان إصدار كل تطبيق على حدة.
 6. افحص بيان `/downloads/latest.json` ورابطَي `/downloads/delivery-admin.apk` و`/downloads/delivery-captain.apk` على `applications.nature-care.net`. تتبع هذه الروابط بيان الإصدار تلقائيًا دون إعادة نشر الموقع. إن تعذّر جلب المصدر، يقدّم الموقع آخر نسخة تحقّق منها البناء.
 
 تقرأ التطبيقات من الإصدار `1.4.2` بيان وملفات التحديث عبر `https://applications.nature-care.net/downloads/latest.json`. تبقى قناة GitHub الأصلية متاحة للنسخ السابقة حتى تثبيت الإصدار الانتقالي بالتوقيع نفسه. لا تدخل مفاتيح التوقيع أو حساب الخدمة إلى البيان أو APK.
