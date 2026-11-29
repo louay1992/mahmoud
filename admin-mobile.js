@@ -126,7 +126,7 @@
         ${key==='handed'&&age>=5?`<span class="am-order-attention">${icon('alert')} لدى الشركة منذ ${age} أيام، تحتاج متابعة</span>`:''}
         ${o.captain_note?`<span class="am-order-note" title="${esc(o.captain_note)}">${esc(o.captain_note)}</span>`:''}
       </button>
-      <div class="am-order-footer"><span><small>${finalShipStates.includes(key)?'إجمالي الطلب':'المطلوب تحصيله'}</small><b>${amount(o.total)}</b></span><div>
+      <div class="am-order-footer"><span><small>${key==='returned'?'أجرة الشحنة المرتجعة':finalShipStates.includes(key)?'إجمالي الطلب':'المطلوب تحصيله'}</small><b>${amount(key==='returned'?shipmentReturnCost(o):o.total)}</b></span><div>
         ${button('إدارة الشحنة','open-shipment',o.id,'am-btn am-primary')}
         ${button(icon('dots'),'order-options','s:'+o.id,'am-icon-btn',`aria-label="خيارات الشحنة ${number}"`)}
       </div></div></article>`;

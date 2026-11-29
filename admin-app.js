@@ -90,10 +90,13 @@ function ask3(msg,o){ // true / false / null
 }
 function askf(title,fields,ok="حفظ",o={}){
   return new Promise(res=>{
-    const d=dlgShell(`<h3>${esc(title)}</h3>${o.msg?`<div class="bd2">${o.msg}</div>`:""}<div class="frm">${fields.map((f,i)=>`<div class="f"><label>${f.l}</label>${f.area?`<textarea id="ff${i}" rows="3" placeholder="${esc(f.ph||"")}">${esc(f.v??"")}</textarea>`:`<input id="ff${i}" type="${f.t||"text"}" ${f.t==="number"?'step="0.01" inputmode="decimal"':""} ${f.dir?`dir="${f.dir}"`:""} placeholder="${esc(f.ph||"")}" value="${esc(f.v??"")}">`}</div>`).join("")}</div>
+    const d=dlgShell(`<h3>${esc(title)}</h3>${o.msg?`<div class="bd2">${o.msg}</div>`:""}<div class="frm">${fields.map((f,i)=>`<div class="f"><label for="ff${i}">${f.l}</label>${f.area?`<textarea id="ff${i}" rows="3" placeholder="${esc(f.ph||"")}">${esc(f.v??"")}</textarea>`:`<input id="ff${i}" type="${f.t||"text"}" ${f.t==="number"?`step="${esc(f.step??"0.01")}" inputmode="decimal"`:""} ${f.min!=null?`min="${esc(f.min)}"`:""} ${f.required?"required":""} ${f.dir?`dir="${f.dir}"`:""} placeholder="${esc(f.ph||"")}" value="${esc(f.v??"")}">`}</div>`).join("")}</div>
       <div class="btns"><button class="b ${o.cls||""}" id="dk">${ok}</button><button class="b o" id="dc">إلغاء</button></div>`);
     const done=v=>{if(!d.isConnected)return;dismissDialog(d);res(v)};
-    d.querySelector("#dk").onclick=()=>done(Object.fromEntries(fields.map((f,i)=>[f.k,d.querySelector("#ff"+i).value])));
+    d.querySelector("#dk").onclick=()=>{
+      for(const input of d.querySelectorAll("input[required]")) if(!input.reportValidity()) return;
+      done(Object.fromEntries(fields.map((f,i)=>[f.k,d.querySelector("#ff"+i).value])));
+    };
     d.querySelector("#dc").onclick=()=>done(null); d.onclick=e=>{if(e.target===d)done(null)};
     const first=d.querySelector("input,textarea"); first&&setTimeout(()=>first.focus(),50);
   });
@@ -469,7 +472,7 @@ const mkRows=()=>{
   return D.mbal.filter(b=>{
     const m=D.marketers.find(x=>x.id===b.marketer_id)||{};
     if(MF.g&&m.governorate!==MF.g) return false;
-    const bal=Number(b.balance), has=Number(b.earned)>0||Number(b.paid)>0||Number(b.delivered_count)>0;
+    const bal=Number(b.balance), has=Number(b.earned)>0||Number(b.paid)>0||Number(b.delivered_count)>0||Number(b.return_charges)>0;
     if(MF.f==="due"&&!(bal>0.004)) return false;
     if(MF.f==="settled"&&!(has&&Math.abs(bal)<0.005)) return false;
     if(MF.f==="pending"&&!(Number(b.pending)!==0)) return false;
@@ -485,6 +488,7 @@ function mbList(){
     ${m.phone?`<div class="mut" dir="ltr" style="text-align:end;margin:-2px 0 6px">${esc(m.phone)}</div>`:""}
     <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:0 0 6px"><div><div class="mut">الأرباح</div><b>${money(b.earned)}</b></div><div><div class="mut">المسدَّد</div><b>${money(b.paid)}</b></div><div><div class="mut">المتبقي لها</div><span class="big ${b.balance<0?"neg":""}">${money(b.balance)}</span></div></div>
     ${Number(b.pending)?`<div class="mut" style="margin-bottom:8px">أرباح بانتظار التسليم: ${money(b.pending)}</div>`:""}
+    ${Number(b.return_charges)?`<div class="mut" style="margin-bottom:8px">أجور مرتجعات الشحن المخصومة: ${money(b.return_charges)}</div>`:""}
     <div style="display:flex;gap:6px;flex-wrap:wrap"><button class="b s" onclick="payMarketer('${b.marketer_id}')">تسديد دفعة</button><button class="b s o" onclick="mDetails('${b.marketer_id}')">التفاصيل</button><button class="b s o" onclick="editMarketer('${b.marketer_id}')">تعديل</button><button class="b s o" onclick="toggleMarketer('${b.marketer_id}',${m.active===false})">${m.active===false?"تفعيل":"إيقاف"}</button></div></div>`}).join(""):'<p class="mut">لا توجد نتائج مطابقة</p>');
 }
 function mbFilter(k,v){ MF[k]=v; if(k==="f") document.querySelectorAll("#mbchips .chip").forEach(c=>c.classList.toggle("on",c.dataset.k===v)); mbList() }
@@ -499,7 +503,7 @@ function vMbal(){
     <select onchange="mbFilter('g',this.value)"><option value="">كل المحافظات</option>${govs.map(g=>`<option ${MF.g===g?"selected":""}>${esc(g)}</option>`).join("")}</select></div>
    <div class="chips" id="mbchips">${chips.map(([k,l])=>`<button class="chip ${MF.f===k?"on":""}" data-k="${k}" onclick="mbFilter('f','${k}')">${l}</button>`).join("")}</div>
    <div id="mblist"></div>
-   <p class="mut">الربح = سعر البيع − رأس المال، يُحتسب فقط للطلبات <b>المُسلَّمة</b>. المتبقي = الأرباح − الدفعات المسدَّدة لها.</p></div>`;
+   <p class="mut">الربح = سعر البيع − رأس المال، يُحتسب فقط للطلبات <b>المُسلَّمة</b>. المتبقي = الأرباح − الدفعات − أجور المرتجعات المحمَّلة عليها.</p></div>`;
   mbList();
 }
 async function payMarketer(id){
@@ -516,6 +520,7 @@ function mDetails(id){
   const pays=D.mpay.filter(p=>p.marketer_id===id);
   $("modal").innerHTML=`<div class="sheet" style="max-width:720px"><div class="sh-h"><b>${esc(m.name)}${m.governorate?" — "+esc(m.governorate):""}</b><button class="x" onclick="closeStatus()">${ic("x")}</button></div>
    <div class="mut" style="margin-bottom:8px">الأرباح: <b>${money(b.earned||0)}</b> · المسدَّد: <b>${money(b.paid||0)}</b> · المتبقي: <b>${money(b.balance||0)}</b></div>
+   ${Number(b.return_charges)?drow("أجور مرتجعات الشحن المخصومة",money(b.return_charges)):""}
    <h3 style="margin:8px 0 4px">طلباتها</h3>
    ${ords.length?`<div class="tw"><table><tr><th>#</th><th>الزبون</th><th>الحالة</th><th>رأس المال</th><th>سعر البيع</th><th>الربح</th></tr>
    ${ords.map(o=>{const p=D.prof[o.id]||{};return `<tr><td>${o.order_no}</td><td>${esc(o.customer_name)}</td><td>${ST[o.status]||o.status}</td><td>${money(p.capital||0)}</td><td>${money(o.items_total)}</td><td class="${o.status==="delivered"?"up":"mut"}">${money(p.profit||0)}</td></tr>`}).join("")}</table></div>`:'<p class="mut">لا توجد طلبات</p>'}
@@ -1194,6 +1199,11 @@ function setNom(m){ if(ACC.role==="staff"||!$("nm_s")) return; const previous=NO
 async function fetchShipOrder(id){
   const {data,error}=await sb.from("orders").select("*, order_items(id, qty, unit_price, list_price, products(name))").eq("id",id).maybeSingle();
   if(error||!data){ toast("تعذّر تحميل الشحنة","err"); return null } return data }
+const shipmentReturnCost=o=>o.shipping_return_cost??o.shipping_cost;
+const shipmentReturnPayerName=(o,payer=o.shipping_return_payer)=>payer==="marketer"?"المسوّقة «"+mname(o.marketer_id)+"»":"الإدارة";
+function shipmentReturnDetails(o){
+  return drow("أجرة الشحنة المرتجعة",money(shipmentReturnCost(o)))+drow("الجهة التي تحمّلت الأجرة",esc(shipmentReturnPayerName(o)));
+}
 async function openShip(id){
   const [o,ev]=await Promise.all([fetchShipOrder(id), sb.from("shipment_events").select("*").eq("order_id",id).order("created_at",{ascending:false})]);
   if(!o) return;
@@ -1209,10 +1219,9 @@ async function openShip(id){
     ${drow("الزبون",`${esc(o.customer_name)} · <span dir="ltr">${esc(o.customer_phone)}</span>`)}
     ${drow("الوجهة",esc((o.governorate||"")+(o.customer_address?" — "+o.customer_address:"")))}
     ${drow("المسوّقة",esc(o.marketer_id?mname(o.marketer_id):"بدون مسوّقة"))}
-    ${drow("المطلوب تحصيله (COD)",`<b>${money(o.total)}</b>`)}
-    ${drow("أجور الشحن للشركة",money(o.shipping_cost))}
-    ${drow("أجور محمَّلة على الزبون",money(o.delivery_fee))}
-    ${drow("صافي الشحن",`<b class="${net<0?"dn":"up"}">${money(net)}</b>`)}
+    ${cur==="returned"?shipmentReturnDetails(o):
+      drow("المطلوب تحصيله (COD)",`<b>${money(o.total)}</b>`)+drow("أجور الشحن للشركة",money(o.shipping_cost))
+      +drow("أجور محمَّلة على الزبون",money(o.delivery_fee))+drow("صافي الشحن",`<b class="${net<0?"dn":"up"}">${money(net)}</b>`)}
     ${drow("المستودع المصدر",esc((D.warehouses.find(w=>w.id===o.ship_warehouse)||{}).name||"—")+(o.stock_out?" · ✓ خرجت البضاعة":""))}
     ${drow("المنتجات",o.order_items.map(i=>esc(i.products?.name)+" ×"+i.qty).join("، "))}</div>
    <div class="capb">${next?`<button class="b" onclick="shipSet('${o.id}','${next}')">${shl(next)[3]} ${shl(next)[1]} ←</button>`:""}
@@ -1224,13 +1233,53 @@ async function openShip(id){
    ${(ev.data||[]).length?`<div class="dsec"><div class="dh">🕒 سجل الشحنة</div>${ev.data.map(e=>`<div class="mut" style="padding:3px 0"><span class="tag" style="background:${shl(e.ship_status)[2]}22;color:${shl(e.ship_status)[2]}">${shl(e.ship_status)[1]}</span> ${dt(e.created_at)}${e.note?" — "+esc(e.note):""}</div>`).join("")}</div>`:""}</div>`;
   $("modal").style.display="flex";
 }
+async function shipmentReturnForm(o){
+  const {data:setting,error:settingError}=await sb.from("settings").select("value").eq("key","shipment_return_payer").maybeSingle();
+  if(settingError){toast("تعذّر قراءة إعداد أجرة المرتجع","err"); return null}
+  const noteField={k:"note",l:"سبب أو ملاحظة (اختياري)",area:true};
+  if(!setting){
+    const form=await askf("تسجيل شحنة مرتجعة",[noteField],"متابعة",{cls:"r"});
+    return form?{note:form.note.trim()||null,legacy:true}:null;
+  }
+  let payer="administration";
+  if(setting.value==="marketer"&&o.marketer_id&&!o.delivered_at&&o.status!=="delivered"&&["handed","in_transit","at_branch"].includes(o.ship_status)) payer="marketer";
+  const form=await askf("تسجيل شحنة مرتجعة",[
+    {k:"cost",l:"إجمالي أجور الشركة للشحنة المرتجعة",t:"number",v:o.shipping_cost,min:0,step:"any",required:true},
+    noteField,
+  ],"متابعة",{cls:"r",msg:`تتحمّل الأجرة <b>${esc(shipmentReturnPayerName(o,payer))}</b>.<br>أدخل صفرًا إذا رجعت الشحنة دون رسوم.`});
+  if(!form) return null;
+  const cost=Number(form.cost);
+  let allowShortfall=false;
+  if(payer==="marketer"&&cost>0){
+    const {data,error}=await sb.from("marketer_balances").select("name,balance").eq("marketer_id",o.marketer_id).maybeSingle();
+    if(error||!data){toast("تعذّر قراءة رصيد المسوّقة","err"); return null}
+    const after=Number(data.balance)-cost;
+    const shortfall=after<0;
+    if(!await askc(
+      `<b>${shortfall?"⚠️ رصيد المسوّقة غير كافٍ":"سيُخصم المبلغ من رصيد المسوّقة"} · ${esc(data.name)}</b><br>
+       الرصيد الحالي: <b>${money(data.balance)}</b><br>أجرة المرتجع: <b>${money(cost)}</b><br>الرصيد بعد الخصم: <b>${money(after)}</b>`,
+      {title:shortfall?"رصيد المسوّقة غير كافٍ":"تأكيد خصم أجرة المرتجع",ok:shortfall?"متابعة رغم نقص الرصيد":"متابعة",cls:shortfall?"r":""}
+    )) return null;
+    allowShortfall=shortfall;
+  }
+  return {note:form.note.trim()||null,cost,payer,allowShortfall};
+}
 async function shipSet(id,st){
-  const o=await fetchShipOrder(id); if(!o) return; let restock=false, note=null;
+  const o=await fetchShipOrder(id); if(!o) return; let restock=false, note=null, returned;
+  if(st==="returned"){
+    returned=await shipmentReturnForm(o); if(!returned) return;
+    note=returned.note;
+  }else if(st==="cancelled"){
+    const f=await askf("إلغاء الشحنة",[{k:"n",l:"سبب أو ملاحظة (اختياري)",area:true}],"متابعة",{cls:"r"}); if(!f) return; note=f.n.trim()||null;
+  }
   if(st==="returned"||st==="cancelled"){
-    const f=await askf(st==="returned"?"تسجيل شحنة مرتجعة":"إلغاء الشحنة",[{k:"n",l:"سبب أو ملاحظة (اختياري)",area:true}],"متابعة",{cls:"r"}); if(!f) return; note=f.n.trim()||null;
     if(o.stock_out){ const r=await ask3("هل عادت البضاعة فعلاً إلى المستودع؟",{title:"الجرد",yes:"نعم، أعدها للجرد",no:"لا، لا تُعد للجرد"}); if(r===null) return; restock=r }
   } else if(!await askc("تغيير حالة الشحنة #"+o.order_no+" إلى <b>"+shl(st)[1]+"</b>؟"+(st==="delivered"?"<br>سيُسجَّل الطلب مُسلَّماً ويدخل في الأرباح.":"")+(["handed","in_transit","at_branch","delivered"].includes(st)&&!o.stock_out?"<br>ستُخصم البضاعة من المستودع.":""),{title:"تحديث الشحنة",ok:"تأكيد"})) return;
-  if(await run(sb.rpc("set_shipment_status_checked",{p_order:id,p_status:st,p_note:note,p_restock:restock,p_expected_status:o.ship_status,p_expected_stock_out:o.stock_out}),"تم تحديث الشحنة")){ await refresh(); openShip(id) }
+  const args={p_order:id,p_note:note,p_restock:restock,p_expected_status:o.ship_status,p_expected_stock_out:o.stock_out};
+  const call=returned&&!returned.legacy?sb.rpc("record_shipment_return",{
+    ...args,p_expected_marketer:o.marketer_id??null,p_cost:returned.cost,p_expected_payer:returned.payer,p_allow_shortfall:returned.allowShortfall,
+  }):sb.rpc("set_shipment_status_checked",{...args,p_status:st});
+  if(await run(call,returned?"تم تسجيل المرتجع":"تم تحديث الشحنة")){ await refresh(); openShip(id) }
 }
 async function shipEdit(id){
   const o=await fetchShipOrder(id); if(!o) return;
@@ -1326,7 +1375,9 @@ function drawShipList(){
     <div class="shc-h"><div class="shc-i" style="background:${st[2]}22" title="${st[1]}">${st[3]}</div><div style="flex:1;min-width:0"><b class="shc-n">${esc(o.customer_name)}</b><div class="mut" style="font-size:12px">طلب #${o.order_no} · ${dt(o.created_at)}</div></div><span class="tag" style="background:${st[2]}22;color:${st[2]};white-space:nowrap">${st[1]}</span></div>
     <div class="shc-g"><div><small>🏢 الشركة</small><b>${esc(carName(o.carrier_id))}</b></div><div><small>🧾 البوليصة</small><b dir="ltr">${esc(o.waybill||"—")}</b></div><div><small>📍 الوجهة</small><b>${esc(o.governorate||"—")}</b></div><div><small>📞 الموبايل</small><b dir="ltr">${esc(o.customer_phone||"—")}</b></div></div>
     <div class="shc-p">${its.map(i=>`<span>${esc(i.products?.name||"—")} ×${i.qty}</span>`).join("")}</div>
-    <div class="shc-m"><div><small>المطلوب تحصيله</small><b>${money(o.total)}</b></div><div><small>أجور الشركة</small><b>${money(o.shipping_cost)}</b></div><div><small>صافي الشحن</small><b class="${net<0?"dn":"up"}">${money(net)}</b></div></div>
+    <div class="shc-m">${o.ship_status==="returned"?
+      `<div><small>أجرة الشحنة المرتجعة</small><b>${money(shipmentReturnCost(o))}</b></div><div><small>تتحمّلها</small><b>${esc(shipmentReturnPayerName(o))}</b></div>`:
+      `<div><small>المطلوب تحصيله</small><b>${money(o.total)}</b></div><div><small>أجور الشركة</small><b>${money(o.shipping_cost)}</b></div><div><small>صافي الشحن</small><b class="${net<0?"dn":"up"}">${money(net)}</b></div>`}</div>
     <div class="mut" style="font-size:12px;margin-top:6px">${late?'<span style="color:#b45309">⚠ عند الشركة منذ '+age+' يوم</span>':isOpen(o)&&age>=1?"منذ "+age+" يوم في هذه الحالة":"آخر تحديث: "+dt(o.status_at||o.created_at)}${o.marketer_id?" · 👤 "+esc(mname(o.marketer_id)):""}</div></div>`}).join(""):'<p class="mut" style="text-align:center">لا توجد شحنات</p>';
 }
 async function carEdit(id){
@@ -1452,7 +1503,7 @@ function drawProfit(){
     ${kp("🏭","تكلفة البضاعة (رأس مال التاجر)",money(T.cst),"#e0e7ff","")}
     ${kp("🛍️","أرباح المسوّقات",money(T.mkp),"#fce7f3","من فروقات البيع")}
     ${kp("🚚","أجور التوصيل (للكباتن)",money(fee),"#ffedd5","ليست من ربحك")}
-    ${shipRows.length||retLoss?kp("📦","تكلفة الشحن (مخصومة)",money(shipCost),"#ffedd5",shipRows.length+" شحنة"):""}${retLoss?kp("↩️","خسارة مرتجعات الشحن",`<span class="dn">${money(retLoss)}</span>`,"#fee2e2",retRows.length+" مرتجعة"):""}
+    ${shipRows.length||retLoss?kp("📦","تكلفة الشحن (مخصومة)",money(shipCost),"#ffedd5",shipRows.length+" شحنة"):""}${retLoss?kp("↩️","أجور مرتجعات الشحن على الإدارة",`<span class="dn">${money(retLoss)}</span>`,"#fee2e2",""):""}
     ${kp("📊","متوسط ربح الطلب",money(ords.size?T.adm/ords.size:0),"#dcfce7","للإدارة")}</div>
    <div class="card"><h3 style="margin:0 0 4px">📈 الربح اليومي</h3><div class="mut" style="font-size:12px;margin-bottom:8px">${est?"حسب تاريخ إنشاء الطلب":"حسب تاريخ التسليم"} · ربح الإدارة = رأس مال المسوّقة − رأس مال التاجر · ربح المسوّقة = سعر البيع − رأس مال المسوّقة</div>${chart}</div>
    <div class="card" style="background:#f8fafc"><h3 style="margin:0 0 8px">🧮 كيف يُحسب الربح؟</h3><div class="flow"><div><small>سعر البيع للزبون</small><b>${money(T.rev)}</b></div><i>−</i><div><small>حصة المسوّقات</small><b>${money(T.mkp)}</b></div><i>−</i><div><small>تكلفة البضاعة</small><b>${money(T.cst)}</b></div><i>=</i><div class="rem"><small>صافي ربحك</small><b>${money(T.adm)}</b></div></div></div>
@@ -1706,7 +1757,7 @@ function orderDetail(o){
       <div style="text-align:end"><span class="tag ${o.status}">${ST[o.status]}</span><div class="mut" style="font-size:12px;margin-top:3px">بتاريخ ${when(o.status_at||o.created_at)}</div></div></div>`
   +dsec("👤 الزبون",drow("الاسم",`<b>${esc(o.customer_name)}</b>`)+drow("الموبايل",`<a dir="ltr" href="tel:${esc(o.customer_phone)}">${esc(o.customer_phone)}</a>`)+drow("المحافظة",esc(o.governorate||""))+drow("العنوان",esc(o.customer_address||""))
     +`<div class="row" style="margin:8px 0 0"><a class="b s g" style="flex:0 0 auto;text-decoration:none" target="_blank" rel="noopener" href="${waUrl(o,waText(o))}">واتساب الزبون</a>${mapUrl(o)?`<a class="b s o" style="flex:0 0 auto;text-decoration:none" target="_blank" rel="noopener" href="${mapUrl(o)}">🗺 الخريطة</a>`:""}</div>`)
-  +(o.fulfillment==="shipping"?dsec("📦 الشحن",drow("الشركة",`<b>${esc(carName(o.carrier_id))}</b>`)+drow("رقم البوليصة",o.waybill?`<b dir="ltr">${esc(o.waybill)}</b>`:'<span class="mut">لم يُدخل بعد</span>')+drow("حالة الشحنة",shTag(o))+drow("أجور الشحن (للشركة)",money(o.shipping_cost))+drow("أجور على الزبون",money(o.delivery_fee))+drow("المطلوب تحصيله (COD)",`<b>${money(o.total)}</b>`)+`<div class="row" style="margin:8px 0 0"><button class="b s g" style="flex:0 0 auto" onclick="closeStatus();openShip('${o.id}')">📦 إدارة الشحنة</button></div>`):dsec("🚚 التوصيل",drow("الكابتن",o.captain_id?esc(cname(o.captain_id)):'<b style="color:#ea580c">لم يُسنَد بعد</b>')+drow("أجور التوصيل",money(o.delivery_fee))))
+  +(o.fulfillment==="shipping"?dsec("📦 الشحن",drow("الشركة",`<b>${esc(carName(o.carrier_id))}</b>`)+drow("رقم البوليصة",o.waybill?`<b dir="ltr">${esc(o.waybill)}</b>`:'<span class="mut">لم يُدخل بعد</span>')+drow("حالة الشحنة",shTag(o))+(o.ship_status==="returned"?shipmentReturnDetails(o):drow("أجور الشحن (للشركة)",money(o.shipping_cost))+drow("أجور على الزبون",money(o.delivery_fee))+drow("المطلوب تحصيله (COD)",`<b>${money(o.total)}</b>`))+`<div class="row" style="margin:8px 0 0"><button class="b s g" style="flex:0 0 auto" onclick="closeStatus();openShip('${o.id}')">📦 إدارة الشحنة</button></div>`):dsec("🚚 التوصيل",drow("الكابتن",o.captain_id?esc(cname(o.captain_id)):'<b style="color:#ea580c">لم يُسنَد بعد</b>')+drow("أجور التوصيل",money(o.delivery_fee))))
   +(o.marketer_id?dsec("🛍️ المسوّقة",drow("الاسم",`<b>${esc(mname(o.marketer_id))}</b>`)+drow("رأس المال",money(pf.capital||0))+drow("ربحها",`<b class="up">${money(pf.profit||0)}</b>${o.status==="delivered"?"":' <small class="mut">(تُستحق بعد التسليم)</small>'}`)):"")
   +dsec("📦 المنتجات",`<div class="dit dhd"><div class="din">المنتج</div><div class="dq">الكمية</div><div class="dp">السعر</div><div class="ds">المجموع</div></div>${items}
     <div class="dtot"><div>مجموع المنتجات <b>${money(o.items_total)}</b></div><div>أجور التوصيل <b>${money(o.delivery_fee)}</b></div><div class="g">المطلوب من الزبون <b>${money(o.total)}</b></div>
@@ -1992,6 +2043,9 @@ async function submitStatus(){
 
 /* ================= الإعدادات ================= */
 let SSEC=null;
+function shipmentReturnSettingsSection(){
+  return D.settings.shipment_return_payer?[["shipping","أجور مرتجعات الشحن","تحديد من يتحمّل أجرة المرتجع","box"]]:[];
+}
 function settingsLogoutButton(){
   return `<button type="button" class="aw-settings-logout" onclick="logout()"><span aria-hidden="true">${ic("logout")}</span> تسجيل الخروج</button>`;
 }
@@ -2019,6 +2073,14 @@ function vSettings(){
     <select id="sce"><option value="false" ${st.captain_can_edit_price!=="true"?"selected":""}>الإداري فقط يعدّل أسعار الطلبات</option><option value="true" ${st.captain_can_edit_price==="true"?"selected":""}>يُسمح للكابتن بتعديل السعر (بسبب إلزامي)</option></select></div>
     <p class="mut">يُطبَّق النمط على الطلبات التي تُسلَّم بعد الحفظ فقط؛ أما الطلبات المُسلَّمة سابقاً فيبقى مبلغها المطلوب كما حُسب وقت التسليم.</p>
     <button class="b" onclick="savePriceSettings()">حفظ</button></div>`,
+    shipping:`<div class="card"><h2>أجور مرتجعات الشحن</h2>
+    <div class="setf"><label for="shipment-return-payer">من يتحمّل الأجرة إذا عادت الشحنة قبل استلام الزبون؟</label>
+    <select id="shipment-return-payer">
+      <option value="administration" ${st.shipment_return_payer!=="marketer"?"selected":""}>تتحمّلها الإدارة</option>
+      <option value="marketer" ${st.shipment_return_payer==="marketer"?"selected":""}>تُخصم من رصيد المسوّقة</option>
+    </select>
+    <small>يُطبّق على المرتجعات عند تسجيلها. إذا لم تُربط الشحنة بمسوّقة، تتحمّل الإدارة الأجرة.</small></div>
+    <button class="b" type="button" onclick="saveShipmentReturnSettings()">حفظ</button></div>`,
     admins:`<div class="card"><h2>الحسابات الإدارية</h2>
     ${D.admins.map(a=>`<div style="display:flex;align-items:center;gap:8px;padding:10px 0;border-bottom:1px solid #eef2f7"><div style="flex:1;min-width:0"><b>${esc(a.name||a.email)}</b><div class="mut" dir="ltr" style="text-align:start;font-size:12px">${esc(a.email)}</div>
       <div style="margin-top:4px">${a.perms?a.perms.map(p=>`<span class="tag" style="margin-inline-end:4px">${esc(PERM_L[p]||p)}</span>`).join("")||'<span class="mut">بلا صلاحيات</span>':'<span class="tag">إداري كامل</span>'}</div></div>
@@ -2034,9 +2096,8 @@ function vSettings(){
     pw:`<div class="card"><h2>تغيير كلمة المرور</h2>
     <div class="row"><input id="np" type="password" dir="ltr" placeholder="كلمة المرور الجديدة (8 أحرف على الأقل)"><button class="b" style="flex:0 0 auto" onclick="changePw()">تغيير</button></div><button class="b o" type="button" style="margin-top:16px" onclick="requestAdminEmailReset()">إرسال رابط إعادة التعيين إلى بريدي</button></div>`,
   };
-  const meta=[["biz", "بيانات النشاط", "اسم النشاط، العملة، تنبيه المخزون، رمز الدولة", "store"], ["exchange", "سعر صرف الدولار", "تحديث أسعار المنتجات بالليرة السورية", "tag"], ["price", "حساب فروقات الأسعار", "نمط الحساب وصلاحية الكابتن", "tag"], ["admins", "الإداريون", "إضافة وحذف الإداريين", "users"], ["pw", "كلمة المرور", "تغيير كلمة مرور حسابك", "gear"]];
+  const meta=[["biz", "بيانات النشاط", "اسم النشاط، العملة، تنبيه المخزون، رمز الدولة", "store"], ["exchange", "سعر صرف الدولار", "تحديث أسعار المنتجات بالليرة السورية", "tag"], ["price", "حساب فروقات الأسعار", "نمط الحساب وصلاحية الكابتن", "tag"], ...shipmentReturnSettingsSection(), ["admins", "الإداريون", "إضافة وحذف الإداريين", "users"], ["pw", "كلمة المرور", "تغيير كلمة مرور حسابك", "gear"]];
   if(SSEC&&secs[SSEC]){
-    const m=meta.find(x=>x[0]===SSEC);
     $("main").innerHTML=`<button class="b s o" style="margin-bottom:10px" onclick="SSEC=null;vSettings();scrollTo({top:0})">→ رجوع للإعدادات</button>`+secs[SSEC];
     return;
   }
@@ -2050,6 +2111,13 @@ async function saveExchangeRate(){
 }
 async function savePriceSettings(){
   if(await run(sb.from("settings").upsert([{key:"price_mode",value:$("spm").value},{key:"captain_can_edit_price",value:$("sce").value}]),"تم الحفظ")) refresh();
+}
+async function saveShipmentReturnSettings(){
+  const value=$("shipment-return-payer").value;
+  if(await run(sb.from("settings").upsert({key:"shipment_return_payer",value}),"تم حفظ إعداد أجرة المرتجع")){
+    D.settings.shipment_return_payer=value;
+    refresh();
+  }
 }
 async function saveSettings(){
   const rows=[{key:"business_name",value:$("sb").value.trim()},{key:"currency",value:$("sc").value.trim()},{key:"low_stock",value:String(parseInt($("sl").value)||0)},{key:"phone_country",value:($("spc").value||"").replace(/\D/g,"")}];
