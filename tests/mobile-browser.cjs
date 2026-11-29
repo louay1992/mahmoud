@@ -5,6 +5,7 @@ const path = require('node:path');
 const http = require('node:http');
 const { execFileSync } = require('node:child_process');
 const { chromium } = require('playwright');
+const testOrderTemplate = require('./order-template-browser.cjs');
 const orderId = '00000000-0000-0000-0000-000000000001';
 
 async function populate(page, role, screen) {
@@ -115,8 +116,8 @@ if(typeof TABS!=='undefined'&&!TABS.some(t=>t[0]==='subscription'))TABS.splice(T
         }
         await page.close();
       }
-      // Compare actual pixels with the original source at desktop width.
-      for (const screen of role === 'admin' ? ['orders', 'new'] : ['orders', 'acc']) {
+      // The desktop new-order form has dedicated coverage for the updated template.
+      for (const screen of role === 'admin' ? ['orders'] : ['orders', 'acc']) {
         const before = await context.newPage(), after = await context.newPage();
         for (const page of [before, after]) await page.setViewportSize({ width: 1440, height: 1000 });
         await before.goto(origin + '/baseline/' + role + '.html'); await after.goto(origin + '/' + role + '.html');
@@ -204,4 +205,4 @@ if(typeof TABS!=='undefined'&&!TABS.some(t=>t[0]==='subscription'))TABS.splice(T
     assert.deepEqual(errors, []);
     await context.close();
   } finally { await browser.close(); await new Promise(resolve => server.close(resolve)); }
-})().catch(error => { console.error(error); process.exitCode = 1; });
+})().then(testOrderTemplate).catch(error => { console.error(error); process.exitCode = 1; });
