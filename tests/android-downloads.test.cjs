@@ -7,8 +7,8 @@ test('download aliases advance with the release feed while pinned APKs retain th
   const { origin } = await import('../scripts/android-downloads.mjs');
   const releases = new Map();
   let latest;
-  function publish(versionName, versionCode) {
-    const apps = Object.fromEntries(['admin', 'captain'].map(role => {
+  function publish(versionName, versionCode, roles = ['admin', 'captain']) {
+    const apps = {...latest?.apps, ...Object.fromEntries(roles.map(role => {
       const bytes = Buffer.from(`${role} APK ${versionName}`);
       const label = role === 'admin' ? 'Admin' : 'Captain';
       const url = `https://github.com/louay1992/mahmoud/releases/download/android-v${versionName}/Delivery-${label}-${versionName}.apk`;
@@ -17,7 +17,7 @@ test('download aliases advance with the release feed while pinned APKs retain th
         packageName: `app.hhyyw.${role}`, versionName, versionCode, minSdk: 23, size: bytes.length,
         sha256: createHash('sha256').update(bytes).digest('hex'), url, notes: 'Test release',
       }];
-    }));
+    }))};
     latest = { schema: 1, sourceCommit: 'a'.repeat(40), apps };
   }
   const redirects = new Map();
@@ -47,6 +47,14 @@ test('download aliases advance with the release feed while pinned APKs retain th
   }
   const differentRole = current.apps.admin.url.replace('delivery-admin.apk', 'delivery-captain.apk');
   assert.equal(await get(differentRole), undefined, 'must not return bytes whose digest fails');
-  latest.apps.captain.versionCode--;
-  assert.equal(await get('/downloads/latest.json'), undefined, 'an incomplete pair must use the verified snapshot');
+
+  publish('1.4.3', 10, ['admin']);
+  const adminUpdate = await (await get('/downloads/latest.json')).json();
+  assert.equal(adminUpdate.apps.admin.versionCode, 10);
+  assert.deepEqual(adminUpdate.apps.captain, current.apps.captain);
+  assert.equal(await (await get('/downloads/delivery-admin.apk')).text(), 'admin APK 1.4.3');
+  assert.equal(await (await get('/downloads/delivery-captain.apk')).text(), 'captain APK 1.4.2');
+  assert.equal(await (await get(current.apps.admin.url)).text(), 'admin APK 1.4.2');
+  latest.apps.captain.url = latest.apps.admin.url;
+  assert.equal(await get('/downloads/latest.json'), undefined, 'an invalid APK location must use the verified snapshot');
 });

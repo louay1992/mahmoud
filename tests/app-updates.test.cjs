@@ -17,3 +17,18 @@ test('the legacy offer rejects another application, untrusted URLs and invalid r
  for(const [key,value] of [['sha256','bad'],['versionCode',-1],['size',101*1024*1024],['versionName','1.4'],['packageName','app.hhyyw.captain']]){const input=structuredClone(manifest);input.apps.admin[key]=value;assert.equal(updates.release(input,'admin'),null);}
  assert.equal(updates.release({...manifest,schema:2},'admin'),null);
 });
+
+test('an admin-only APK advances the admin channel and retains the captain APK provenance',()=>{
+ const previous=generated(),directory=fs.mkdtempSync(path.join(os.tmpdir(),'delivery-admin-release-'));
+ try{
+  fs.writeFileSync(path.join(directory,'Delivery-Admin-1.4.1.apk'),'signed admin update');
+  const gradle='defaultConfig {\n versionCode 7\n versionName "1.4.0"\n}\nadmin {\n versionCode 8\n versionName "1.4.1"\n}';
+  const input={directory,sourceCommit:'b'.repeat(40),notes:'تحديث كليشة الطلب',gradle,role:'admin',previous};
+  const manifest=prepare(input);
+  assert.equal(updates.release(manifest,'admin').versionCode,8);
+  assert.equal(manifest.apps.admin.sourceCommit,input.sourceCommit);
+  assert.deepEqual(manifest.apps.captain,previous.apps.captain);
+  assert.equal(updates.release(manifest,'captain').versionCode,7);
+  assert.throws(()=>prepare({...input,previous:manifest}),/Expected a newer admin release/);
+ }finally{fs.rmSync(directory,{recursive:true,force:true});}
+});
