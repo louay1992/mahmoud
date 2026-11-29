@@ -106,7 +106,8 @@ async function connectShipmentDatabase(page, db) {
   `);
   await db.query("select set_config('request.jwt.claims',$1,false)", [claims(admin)]);
   await page.exposeFunction("saveTestReturnPolicy", async setting => {
-    await db.query("update settings set value=$1 where key=$2", [setting.value, setting.key]);
+    await db.query("insert into settings(key,value) values($1,$2) on conflict(key) do update set value=excluded.value",
+      [setting.key, setting.value]);
   });
   await page.exposeFunction("writeTestShipment", async (name, args) => {
     let orderId;
@@ -245,7 +246,13 @@ async function mobileShipment(page, db) {
 }
 
 async function mobileShipmentReturn(page, db) {
-  await page.evaluate(() => { closeStatus(); return go("settings"); });
+  await db.query("delete from settings where key='shipment_return_payer'");
+  await page.evaluate(() => {
+    delete D.settings.shipment_return_payer;
+    fixtures.tables.settings = fixtures.tables.settings.filter(row => row.key !== "shipment_return_payer");
+    closeStatus();
+    return go("settings");
+  });
   await page.locator('[data-aw="settings-section"][data-value="shipping"]').click();
   const payer = page.locator("#shipment-return-payer");
   assert.equal(await payer.inputValue(), "administration");

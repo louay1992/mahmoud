@@ -1234,15 +1234,15 @@ async function openShip(id){
   $("modal").style.display="flex";
 }
 async function shipmentReturnForm(o){
-  const {data:setting,error:settingError}=await sb.from("settings").select("value").eq("key","shipment_return_payer").maybeSingle();
-  if(settingError){toast("تعذّر قراءة إعداد أجرة المرتجع","err"); return null}
   const noteField={k:"note",l:"سبب أو ملاحظة (اختياري)",area:true};
-  if(!setting){
+  if(o.shipping_return_payer===undefined){
     const form=await askf("تسجيل شحنة مرتجعة",[noteField],"متابعة",{cls:"r"});
     return form?{note:form.note.trim()||null,legacy:true}:null;
   }
+  const {data:setting,error:settingError}=await sb.from("settings").select("value").eq("key","shipment_return_payer").maybeSingle();
+  if(settingError){toast("تعذّر قراءة إعداد أجرة المرتجع","err"); return null}
   let payer="administration";
-  if(setting.value==="marketer"&&o.marketer_id&&!o.delivered_at&&o.status!=="delivered"&&["handed","in_transit","at_branch"].includes(o.ship_status)) payer="marketer";
+  if(setting?.value==="marketer"&&o.marketer_id&&!o.delivered_at&&o.status!=="delivered"&&["handed","in_transit","at_branch"].includes(o.ship_status)) payer="marketer";
   const form=await askf("تسجيل شحنة مرتجعة",[
     {k:"cost",l:"إجمالي أجور الشركة للشحنة المرتجعة",t:"number",v:o.shipping_cost,min:0,step:"any",required:true},
     noteField,
@@ -2043,9 +2043,7 @@ async function submitStatus(){
 
 /* ================= الإعدادات ================= */
 let SSEC=null;
-function shipmentReturnSettingsSection(){
-  return D.settings.shipment_return_payer?[["shipping","أجور مرتجعات الشحن","تحديد من يتحمّل أجرة المرتجع","box"]]:[];
-}
+const SHIPMENT_RETURN_SETTINGS=["shipping","أجور مرتجعات الشحن","تحديد من يتحمّل أجرة المرتجع","box"];
 function settingsLogoutButton(){
   return `<button type="button" class="aw-settings-logout" onclick="logout()"><span aria-hidden="true">${ic("logout")}</span> تسجيل الخروج</button>`;
 }
@@ -2096,7 +2094,7 @@ function vSettings(){
     pw:`<div class="card"><h2>تغيير كلمة المرور</h2>
     <div class="row"><input id="np" type="password" dir="ltr" placeholder="كلمة المرور الجديدة (8 أحرف على الأقل)"><button class="b" style="flex:0 0 auto" onclick="changePw()">تغيير</button></div><button class="b o" type="button" style="margin-top:16px" onclick="requestAdminEmailReset()">إرسال رابط إعادة التعيين إلى بريدي</button></div>`,
   };
-  const meta=[["biz", "بيانات النشاط", "اسم النشاط، العملة، تنبيه المخزون، رمز الدولة", "store"], ["exchange", "سعر صرف الدولار", "تحديث أسعار المنتجات بالليرة السورية", "tag"], ["price", "حساب فروقات الأسعار", "نمط الحساب وصلاحية الكابتن", "tag"], ...shipmentReturnSettingsSection(), ["admins", "الإداريون", "إضافة وحذف الإداريين", "users"], ["pw", "كلمة المرور", "تغيير كلمة مرور حسابك", "gear"]];
+  const meta=[["biz", "بيانات النشاط", "اسم النشاط، العملة، تنبيه المخزون، رمز الدولة", "store"], ["exchange", "سعر صرف الدولار", "تحديث أسعار المنتجات بالليرة السورية", "tag"], ["price", "حساب فروقات الأسعار", "نمط الحساب وصلاحية الكابتن", "tag"], SHIPMENT_RETURN_SETTINGS, ["admins", "الإداريون", "إضافة وحذف الإداريين", "users"], ["pw", "كلمة المرور", "تغيير كلمة مرور حسابك", "gear"]];
   if(SSEC&&secs[SSEC]){
     $("main").innerHTML=`<button class="b s o" style="margin-bottom:10px" onclick="SSEC=null;vSettings();scrollTo({top:0})">→ رجوع للإعدادات</button>`+secs[SSEC];
     return;
@@ -2114,6 +2112,11 @@ async function savePriceSettings(){
 }
 async function saveShipmentReturnSettings(){
   const value=$("shipment-return-payer").value;
+  if(!D.settings.shipment_return_payer){
+    // A backup taken before the migration may not contain the setting yet.
+    const {error}=await sb.from("orders").select("shipping_return_payer",{head:true}).limit(1);
+    if(error) return toast("تعذّر تهيئة إعداد أجرة المرتجع. حدّث اللوحة وحاول مجددًا.","err");
+  }
   if(await run(sb.from("settings").upsert({key:"shipment_return_payer",value}),"تم حفظ إعداد أجرة المرتجع")){
     D.settings.shipment_return_payer=value;
     refresh();
