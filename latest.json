@@ -1,17 +1,18 @@
 {
   "schema": 1,
-  "sourceCommit": "01df596f163ad0fb010d2550609606f030dbd53c",
-  "generatedAt": "2026-11-27T21:12:39.926Z",
+  "sourceCommit": "4a264f67c51a4e10649b6ae3f8b913af0eda530a",
+  "generatedAt": "2026-11-29T16:23:13.114Z",
   "apps": {
     "admin": {
       "packageName": "app.hhyyw.admin",
-      "versionCode": 11,
-      "versionName": "1.4.4",
+      "versionCode": 12,
+      "versionName": "1.4.5",
       "minSdk": 23,
-      "size": 3395951,
-      "sha256": "67814e510d9fb6e01e7d8373bda095044557a6eef8b9cce62e0da65e63de4a37",
-      "url": "https://github.com/louay1992/mahmoud/releases/download/android-v1.4.4/Delivery-Admin-1.4.4.apk",
-      "notes": "تحديث واجهة الإشعارات للتطبيقين. في تطبيق الإداري، تفتح قائمة المزيد من زرها مع بقاء شريط التنقل، وتفتح الأقسام بتأثير التلاشي. تسجيل الخروج أصبح في الإعدادات."
+      "size": 3404227,
+      "sha256": "fe2fb70d6d8890fefa208df945b160138e19877b4fc70ddca7ffd5479ae3c7a6",
+      "url": "https://github.com/louay1992/mahmoud/releases/download/android-v1.4.5/Delivery-Admin-1.4.5.apk",
+      "sourceCommit": "4a264f67c51a4e10649b6ae3f8b913af0eda530a",
+      "notes": "كليشة واتساب لإنشاء طلبات التوصيل والشحن، مع مطابقة المنتجات والأسعار وعرض الأجرة والإجمالي قبل التأكيد."
     },
     "captain": {
       "packageName": "app.hhyyw.captain",
@@ -21,7 +22,8 @@
       "size": 3408239,
       "sha256": "86a8e76ba3f7522e16d98114cdd934ee7ac8e7b3929afd6ae4f29879ce529c3a",
       "url": "https://github.com/louay1992/mahmoud/releases/download/android-v1.4.4/Delivery-Captain-1.4.4.apk",
-      "notes": "تحديث واجهة الإشعارات للتطبيقين. في تطبيق الإداري، تفتح قائمة المزيد من زرها مع بقاء شريط التنقل، وتفتح الأقسام بتأثير التلاشي. تسجيل الخروج أصبح في الإعدادات."
+      "notes": "تحديث واجهة الإشعارات للتطبيقين. في تطبيق الإداري، تفتح قائمة المزيد من زرها مع بقاء شريط التنقل، وتفتح الأقسام بتأثير التلاشي. تسجيل الخروج أصبح في الإعدادات.",
+      "sourceCommit": "01df596f163ad0fb010d2550609606f030dbd53c"
     }
   }
 }
