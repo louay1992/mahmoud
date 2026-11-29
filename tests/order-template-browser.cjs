@@ -105,6 +105,10 @@ async function connectShipmentDatabase(page, db) {
     set role authenticated;
   `);
   await db.query("select set_config('request.jwt.claims',$1,false)", [claims(admin)]);
+  await page.exposeFunction("saveTestReturnPolicy", async setting => {
+    await db.query("insert into settings(key,value) values($1,$2) on conflict(key) do update set value=excluded.value",
+      [setting.key, setting.value]);
+  });
   await page.exposeFunction("writeTestShipment", async (name, args) => {
     let orderId;
     let data = null;
@@ -113,10 +117,16 @@ async function connectShipmentDatabase(page, db) {
         args.p_request_id, args.p_kind, JSON.stringify(args.p_details),
       ]);
       orderId = data = result.rows[0].id;
-    } else {
+    } else if (name === "set_shipment_status_checked") {
       orderId = args.p_order;
       await db.query("select set_shipment_status_checked($1,$2,$3,$4,$5,$6)", [
         orderId, args.p_status, args.p_note, args.p_restock, args.p_expected_status, args.p_expected_stock_out,
+      ]);
+    } else {
+      orderId = args.p_order;
+      await db.query("select record_shipment_return($1,$2,$3,$4,$5,$6,$7,$8,$9)", [
+        orderId, args.p_note, args.p_restock, args.p_expected_status, args.p_expected_stock_out,
+        args.p_expected_marketer, args.p_cost, args.p_expected_payer, args.p_allow_shortfall,
       ]);
     }
     const result = await db.query(`
@@ -126,16 +136,29 @@ async function connectShipmentDatabase(page, db) {
       )) as shipment from orders o where o.id=$1
     `, [orderId]);
     const events = await db.query("select * from shipment_events where order_id=$1 order by created_at desc", [orderId]);
-    return {data, shipment: result.rows[0].shipment, events: events.rows};
+    const balances = await db.query("select * from marketer_balances");
+    return {data, shipment: result.rows[0].shipment, events: events.rows, balances: balances.rows};
   });
   await page.evaluate(() => {
+    const from = sb.from;
+    fixtures.tables.settings.push({key:"shipment_return_payer",value:"administration"});
+    D.settings.shipment_return_payer = "administration";
+    sb.from = table => {
+      const query = from(table);
+      if (table === "settings") query.upsert = setting => saveTestReturnPolicy(setting).then(() => {
+        fixtures.tables.settings = [...fixtures.tables.settings.filter(old => old.key !== setting.key), setting];
+        return {data:null,error:null};
+      });
+      return query;
+    };
     const rpc = sb.rpc;
     sb.rpc = (name, args) => {
-      if (name !== "submit_order" && name !== "set_shipment_status_checked") return rpc(name, args);
+      if (!["submit_order", "set_shipment_status_checked", "record_shipment_return"].includes(name)) return rpc(name, args);
       fixtures.calls.push({rpc:name, args});
-      return writeTestShipment(name, args).then(({data, shipment, events}) => {
+      return writeTestShipment(name, args).then(({data, shipment, events, balances}) => {
         fixtures.tables.orders = [shipment, ...fixtures.tables.orders.filter(order => order.id !== shipment.id)];
         fixtures.tables.shipment_events = events;
+        fixtures.tables.marketer_balances = balances;
         return {data, error:null};
       });
     };
@@ -222,12 +245,70 @@ async function mobileShipment(page, db) {
   assert.equal((await balance()).balance, 14000);
 }
 
+async function mobileShipmentReturn(page, db) {
+  await db.query("delete from settings where key='shipment_return_payer'");
+  await page.evaluate(() => {
+    delete D.settings.shipment_return_payer;
+    fixtures.tables.settings = fixtures.tables.settings.filter(row => row.key !== "shipment_return_payer");
+    closeStatus();
+    return go("settings");
+  });
+  await page.locator('[data-aw="settings-section"][data-value="shipping"]').click();
+  const payer = page.locator("#shipment-return-payer");
+  assert.equal(await payer.inputValue(), "administration");
+  await payer.selectOption("marketer");
+  await page.locator("#main").getByRole("button", {name:"حفظ",exact:true}).click();
+  await page.waitForFunction(() => D.settings.shipment_return_payer === "marketer");
+  assert.equal((await db.query("select value from settings where key='shipment_return_payer'")).rows[0].value, "marketer");
+  const shipment = await page.evaluate(async args => {
+    const {data} = await sb.rpc("submit_order", args);
+    await sb.rpc("set_shipment_status_checked", {p_order:data, p_status:"handed", p_note:null,
+      p_restock:false, p_expected_status:"preparing", p_expected_stock_out:false});
+    await openShip(data);
+    return data;
+  }, {
+    p_request_id:id(993),p_kind:"shipping",p_details:{
+      p_name:"زبون المرتجع",p_phone:"0944999000",p_governorate:"دمشق",p_address:"عنوان الزبون",
+      p_wh:id(101),p_carrier:id(601),p_marketer:id(302),p_cost:7000,p_fee:9000,
+      p_items:[{product_id:id(2),qty:1,unit_price:30500}],
+    },
+  });
+  const returnButton = page.locator('#modal .capb button[onclick*="\'returned\'"]:visible');
+  const dialog = page.locator(".dlg");
+  async function openWarning() {
+    await returnButton.click();
+    assert.match(await dialog.innerText(), /تتحمّل الأجرة.*مسوّقة 2/);
+    const fee = dialog.getByLabel("إجمالي أجور الشركة للشحنة المرتجعة");
+    assert.equal(await fee.inputValue(), "7000");
+    await fee.fill("16000");
+    await dialog.getByRole("button", {name:"متابعة",exact:true}).click();
+    await dialog.getByRole("heading", {name:"رصيد المسوّقة غير كافٍ"}).waitFor();
+    assert.match(await dialog.innerText(), /⚠️[\s\S]*14,000[\s\S]*16,000[\s\S]*-2,000/);
+  }
+  await openWarning();
+  await dialog.getByRole("button", {name:"إلغاء",exact:true}).click();
+  assert.equal(await page.evaluate(() => fixtures.calls.filter(call => call.rpc === "record_shipment_return").length), 0);
+  await openWarning();
+  await dialog.getByRole("button", {name:"متابعة رغم نقص الرصيد",exact:true}).click();
+  await dialog.getByRole("button", {name:"نعم، أعدها للجرد",exact:true}).click();
+  await page.locator("#modal .shban").getByText("مرتجعة").waitFor();
+  assert.match(await page.locator("#modal .dsec").first().innerText(), /أجرة الشحنة المرتجعة[\s\S]*16,000[\s\S]*الجهة التي تحمّلت الأجرة[\s\S]*مسوّقة 2/);
+  const result = (await db.query(`
+    select o.shipping_return_payer, b.balance::float8, b.return_charges::float8
+    from orders o join marketer_balances b on o.marketer_id=b.marketer_id where o.id=$1
+  `, [shipment])).rows[0];
+  assert.deepEqual(result, {shipping_return_payer:"marketer",balance:-2000,return_charges:16000});
+  await page.evaluate(() => { closeStatus(); AdminWorkspace.person("marketers", fixtures.tables.marketer_balances[0].marketer_id, "payments"); });
+  assert.match(await page.locator("#modal").innerText(), /المتبقي لها[\s\S]*-2,000[\s\S]*أجور مرتجعات الشحن المخصومة[\s\S]*16,000/);
+}
+
 async function mobile(page) {
   const {PGlite} = await import("@electric-sql/pglite");
   const db = new PGlite();
   try {
     await connectShipmentDatabase(page, db);
     await mobileShipment(page, db);
+    await mobileShipmentReturn(page, db);
   } finally {
     await db.close();
   }
@@ -250,7 +331,7 @@ async function testOrderTemplate() {
       assert.deepEqual(errors, []);
       await context.close();
     }
-    console.log("Order template and shipment selection passed on desktop and mobile; shipment delivery credits the marketer once.");
+    console.log("Order template, shipment delivery, and return charge acknowledgement passed, from the admin form to the marketer balance.");
   } finally {
     await browser?.close();
     await new Promise(resolve => server.close(resolve));
