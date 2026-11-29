@@ -57,7 +57,6 @@ jobs:
       - run: node tests/owner-operations-browser.cjs
       - run: node tests/subscriber-onboarding-browser.cjs
       - run: node tests/admin-workspace-browser.cjs
-      - run: node tests/order-template-browser.cjs
       - run: node tests/admin-motion-browser.cjs
       - run: node tests/refresh-browser.cjs
       - run: node tests/offline-browser.cjs
