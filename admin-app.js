@@ -7,7 +7,7 @@ const sb = offline.wrap(supabase.createClient(SUPABASE_URL, SUPABASE_KEY, {auth:
 let _lc=0,_le=null;
 document.addEventListener("click",e=>{ const b=e.target.closest&&e.target.closest("button"); if(!b || b.id==="bell" || b.closest("#delivery-notifications")) return;
   const now=Date.now();
-  if((typeof busy!=="undefined"&&busy>0)||(_le===b&&now-_lc<800&&!b.hasAttribute('data-aw')&&!b.hasAttribute('data-am')&&b.id!=='admin-more-toggle'&&!b.hasAttribute('data-aw-more-destination'))){ e.stopPropagation(); e.preventDefault(); return }
+  if((typeof busy!=="undefined"&&busy>0)||(_le===b&&now-_lc<800&&!b.hasAttribute('data-aw')&&!b.hasAttribute('data-am')&&b.id!=='admin-more-toggle'&&b.id!=='wa-fill'&&!b.hasAttribute('data-aw-more-destination'))){ e.stopPropagation(); e.preventDefault(); return }
   _le=b; _lc=now },true);
 
 const $ = id => document.getElementById(id);
@@ -384,7 +384,7 @@ function applyUpdate(){ return appRefresh.applyUpdate(true); }
 
 function render(){ if(globalThis.AdminWorkspace?.dispatch())return; if(ACC.role==="staff") return ({orders:vMyOrders,new:vNew,settings:vSettings})[tab]?.(); return ({home:vHome,stats:vStats,profit:vProfit,customers:vCustomers,subscription:()=>AdminSubscription.render(),settings:vSettings,orders:vOrders,ship:vShip,carriers:vCarriers,new:vNew,stock:vStock,captains:vCaptains,warehouses:vWarehouses,products:vProducts,marketers:vMarketers})[tab]?.() }
 const mkOptions=(sel,empty)=>`<option value="">${empty}</option>`+D.marketers.filter(m=>m.active||m.id===sel).map(m=>`<option value="${m.id}" ${m.id===sel?"selected":""}>${esc(m.name)}${m.governorate?" — "+esc(m.governorate):""}</option>`).join("");
-const capOptions = (sel,empty) => (empty?`<option value="">${empty}</option>`:"") + D.captains.filter(c=>c.active).map(c=>`<option value="${c.id}" ${c.id===sel?"selected":""}>${esc(c.name)}</option>`).join("");
+const capOptions = (sel,empty,captains=D.captains) => (empty?`<option value="">${empty}</option>`:"") + captains.filter(c=>c.active).map(c=>`<option value="${c.id}" ${c.id===sel?"selected":""}>${esc(c.name)}</option>`).join("");
 
 /* ================= المنتجات ================= */
 let PSV="list";
@@ -670,6 +670,7 @@ function pickDlg(title,items,o={}){ // items:[{id,label,sub,off}]
 }
 async function addProductsDlg(id){
   const staff=ACC.role==="staff";
+  const requireSalePrice=staff||(id==="orows"&&Boolean(waDraft()?.source));
   const have=new Set([...$(id).children].map(r=>r.querySelector("select").value));
   const prods=D.products.filter(p=>p.active&&!have.has(p.id));
   if(!prods.length) return toast("لا توجد منتجات أخرى لإضافتها");
@@ -681,23 +682,32 @@ async function addProductsDlg(id){
     const draw=()=>{ const q=nrm(d.querySelector("#pks").value);
       d.querySelector("#pkl").innerHTML=prods.filter(p=>!q||nrm(p.name).includes(q)).map(p=>{const x=st[p.id]||{};
         return `<div class="pkr ${x.on?"on":""}" data-id="${p.id}"><label><input type="checkbox" class="ck" ${x.on?"checked":""}> <span>${esc(p.name)}</span><span class="sb">${staff||p.price===undefined?"":"رأس المال: "+money(p.price)}</span></label>
-        <div class="pkd" style="display:flex"><div><small>العدد المطلوب</small><input type="number" class="dq" min="1" step="1" value="${x.q||1}"></div><div><small>سعر البيع</small><input type="number" class="dp" min="0" step="0.01" value="${x.p!==undefined?x.p:(staff||p.price===undefined?"":p.price)}" placeholder="السعر"></div></div></div>`}).join("")||'<p class="mut" style="text-align:center">لا نتائج</p>';
+        <div class="pkd" style="display:flex"><div><small>العدد المطلوب</small><input type="number" class="dq" min="1" step="1" value="${x.q||1}"></div><div><small>سعر بيع القطعة</small><input type="number" class="dp" min="0" step="0.01" value="${x.p!==undefined?x.p:(requireSalePrice||p.price===undefined?"":p.price)}" placeholder="السعر"></div></div></div>`}).join("")||'<p class="mut" style="text-align:center">لا نتائج</p>';
       d.querySelectorAll(".pkr").forEach(row=>{ const pid=row.dataset.id, g=()=>st[pid]=st[pid]||{};
         const mark=on=>{ g().on=on; row.querySelector(".ck").checked=on; row.classList.toggle("on",on) };
         row.querySelector(".ck").onchange=e=>mark(e.target.checked);
         row.querySelector(".dq").oninput=e=>{ g().q=e.target.value; mark(true) }; row.querySelector(".dp").oninput=e=>{ g().p=e.target.value; mark(true) } }) };
     d.querySelector("#pks").oninput=draw; draw();
     d.querySelector("#pkok").onclick=()=>{
-      const sel=prods.filter(p=>st[p.id]&&st[p.id].on).map(p=>({id:p.id,q:parseInt(st[p.id].q)||1,p:st[p.id].p}));
-      for(const x of sel){ if(x.q<1) return toast("العدد غير صالح");
-        if(staff&&(x.p===undefined||x.p===""||isNaN(parseFloat(x.p)))) return toast("اكتب سعر البيع لكل منتج مختار") }
+      const sel=prods.filter(p=>st[p.id]&&st[p.id].on).map(p=>({id:p.id,q:Number(st[p.id].q??1),p:st[p.id].p}));
+      for(const x of sel){ if(!Number.isInteger(x.q)||x.q<1) return toast("العدد غير صالح");
+        if(requireSalePrice&&AdminOrderTemplate.price(x.p,waCurrency())===null) return toast("اكتب سعر البيع لكل منتج مختار") }
       done(sel) };
     d.querySelector("#pkc").onclick=()=>done(null); d.onclick=e=>{if(e.target===d)done(null)};
     setTimeout(()=>d.querySelector("#pks").focus(),60);
   });
   if(!r||!r.length) return;
-  r.forEach(x=>{ addRow(id); const row=$(id).lastChild; row.querySelector("select").value=x.id; rowPick(row.querySelector("select"));
-    row.querySelector(".q").value=x.q; const pr=row.querySelector(".pr"); if(pr&&x.p!==undefined&&x.p!==""&&!isNaN(parseFloat(x.p))) pr.value=parseFloat(x.p); });
+  for(const x of r){
+    if(id==="orows"&&waDraft()?.source){
+      addRow(id,{productId:x.id,quantity:x.q,unitPrice:AdminOrderTemplate.price(x.p,waCurrency())});
+      continue;
+    }
+    const row=addRow(id), select=row.querySelector("select"), price=row.querySelector(".pr");
+    select.value=x.id;
+    rowPick(select);
+    row.querySelector(".q").value=x.q;
+    if(price&&x.p!==undefined&&x.p!==""&&!isNaN(parseFloat(x.p))) price.value=parseFloat(x.p);
+  }
   upd();
 }
 async function pickMarketer(){
@@ -705,18 +715,40 @@ async function pickMarketer(){
   const items=D.marketers.filter(m=>m.active||m.id===cur).map(m=>({id:m.id,label:m.name,sub:m.governorate||""}));
   const r=await pickDlg("اختيار المسوّقة",items,{sel:[cur],none:"بدون مسوّقة"}); if(r) setMk(r[0]);
 }
-function setMk(id){ const m=D.marketers.find(x=>x.id===id); $("omk").value=m?m.id:""; $("omkb").textContent=m?"👤 "+m.name+(m.governorate?" — "+m.governorate:""):"— اختر المسوّقة (ابحث) —"; upd() }
+function setMk(id){
+  const m=D.marketers.find(x=>x.id===id);
+  $("omk").value=m?m.id:"";
+  $("omkb").textContent=m?"👤 "+m.name+(m.governorate?" — "+m.governorate:""):"— اختر المسوّقة (ابحث) —";
+  const draft=waDraft();
+  if(draft) draft.marketer=null;
+  upd();
+}
 function itemRows(id,priced){ const pop=id==="orows"||id==="erows"; return `<div class="items" id="${id}" data-priced="${priced?1:0}"></div>`+(pop?`<button class="b s o" onclick="addProductsDlg('${id}')">+ إضافة منتجات للطلب</button>`:`<button class="b s o" onclick="addRow('${id}')">+ منتج</button>`) }
-function addRow(id){
+function addRow(id,pasted){
   const priced=$(id).dataset.priced==="1";
   const d=document.createElement("div"); d.className="row";
-  d.innerHTML=`<select class="p" onchange="rowPick(this)">${D.products.filter(p=>p.active).map(p=>`<option value="${p.id}">${esc(p.name)}${p.price!==undefined?` (${money(p.price)})`:""}</option>`).join("")}</select>
-    <input class="q" type="number" min="1" step="1" value="1" style="max-width:90px" placeholder="العدد" oninput="upd()">
-    ${priced?`<input class="pr" type="number" min="0" step="0.01" style="max-width:110px" placeholder="السعر" oninput="upd()"><span class="dv" style="flex:0 0 64px;font-weight:700"></span>`:""}
-    <button class="b s r" style="flex:0 0 auto" onclick="this.parentNode.remove();upd()">✕</button>`;
-  $(id).appendChild(d); rowPick(d.querySelector("select"));
+  d.innerHTML=`<select class="p" aria-label="المنتج" onchange="rowPick(this)">${pasted?`<option value="">${pasted.name?"اختر منتجًا يطابق «"+esc(pasted.name)+"»":"اختر المنتج"}</option>`:""}${D.products.filter(p=>p.active).map(p=>`<option value="${p.id}">${esc(p.name)}${!pasted&&p.price!==undefined?` (${money(p.price)})`:""}</option>`).join("")}</select>
+    <input class="q" type="number" min="1" step="1" value="1" style="max-width:90px" placeholder="الكمية" aria-label="الكمية" oninput="upd()">
+    ${priced?`<input class="pr" type="number" min="0" step="0.01" style="max-width:110px" placeholder="سعر بيع القطعة" aria-label="سعر بيع القطعة" oninput="upd()"><span class="dv" title="الفرق عن رأس المال للقطعة" style="flex:0 0 64px;font-weight:700"></span>`:""}
+    <button type="button" class="b s r" style="flex:0 0 auto" aria-label="حذف المنتج" onclick="this.parentNode.remove();upd()">✕</button>`;
+  $(id).appendChild(d);
+  const select=d.querySelector("select");
+  if(pasted){
+    d.dataset.waItem="";
+    select.value=pasted.productId;
+    d.querySelector(".q").value=pasted.quantity??"";
+    d.querySelector(".pr").value=pasted.unitPrice??"";
+  }else rowPick(select);
+  return d;
 }
-function rowPick(sel){ const r=sel.parentNode, pr=r.querySelector(".pr"); if(pr){ const p=D.products.find(x=>x.id===sel.value); pr.value=(p&&p.price!==undefined)?p.price:"" } upd() }
+function rowPick(sel){
+  const row=sel.parentNode, pr=row.querySelector(".pr");
+  if(pr&&!row.hasAttribute("data-wa-item")){
+    const p=D.products.find(x=>x.id===sel.value);
+    pr.value=(p&&p.price!==undefined)?p.price:"";
+  }
+  upd();
+}
 const readRows=id=>[...$(id).children].map(r=>{const pr=r.querySelector(".pr");const up=pr?parseFloat(pr.value):NaN;
   return {item_id:r.dataset.orderItemId||undefined, product_id:r.querySelector("select").value, qty:Number(r.querySelector(".q").value), unit_price:isNaN(up)?undefined:up}}).filter(x=>x.product_id&&Number.isInteger(x.qty)&&x.qty>0);
 
@@ -814,73 +846,168 @@ async function transferStock(){
 }
 
 /* ================= طلب جديد ================= */
-const WA_TPL="الاسم: \nالهاتف: \nالمحافظة: \nالعنوان: \nالموقع: \nالمسوقة: \nملاحظة: ";
 const nrm=t=>String(t||"").replace(/[\u064B-\u0652\u0640\u200e\u200f]/g,"").replace(/[أإآ]/g,"ا").replace(/ى/g,"ي").replace(/ة/g,"ه").replace(/[٠-٩]/g,d=>"٠١٢٣٤٥٦٧٨٩".indexOf(d)).replace(/[۰-۹]/g,d=>"۰۱۲۳۴۵۶۷۸۹".indexOf(d)).replace(/\*/g,"").replace(/\s+/g," ").trim().toLowerCase();
-function pickBy(list,name,key="name"){ const n=nrm(name); if(!n) return null;
-  let m=list.filter(x=>nrm(x[key])===n); if(m.length===1) return m[0];
-  m=list.filter(x=>{const k=nrm(x[key]); return k&&(k.includes(n)||n.includes(k))}); return m.length===1?m[0]:null }
-function parseWa(text){
-  const F={name:["الاسم","اسم الزبون","الزبون","اسم"],phone:["الهاتف","الموبايل","رقم الموبايل","رقم الهاتف","الرقم","رقم","موبايل","هاتف"],addr:["العنوان","عنوان"],gov:["المحافظة","محافظة","محافظه"],map:["الموقع","رابط الموقع","الخريطه","الخريطة","لوكيشن"],mk:["المسوقه","المسوقة","المسوق","مسوقه","مسوق"],cap:["الكابتن","كابتن","المندوب"],note:["ملاحظه","ملاحظة","ملاحظات"],prods:["المنتجات","المنتج","الطلب","الطلبيه","الطلبية"]};
-  const out={name:"",phone:"",gov:"",addr:"",map:"",mk:"",cap:"",note:"",items:[]}; let mode="";
-  String(text||"").split(/\r?\n/).forEach(raw=>{
-    const line=raw.replace(/[\u200e\u200f*]/g,"").trim(); if(!line) return;
-    const m=line.match(/^([^:：]{1,25})[:：]\s*(.*)$/); let key=null;
-    if(m){ const k=nrm(m[1]); key=Object.keys(F).find(f=>F[f].some(a=>nrm(a)===k)) }
-    if(key){ mode=key; const v=m[2].trim(); if(key==="prods"){ if(v) addP(v) } else out[key]=(out[key]?out[key]+" ":"")+v; return }
-    if(mode==="prods") addP(line); else if(mode==="note") out.note+=" "+line; else if(mode==="addr") out.addr+=" "+line;
+const waDrafts=new WeakMap();
+const waDraft=()=>waDrafts.get($("orows"));
+const waCurrency=()=>CUR||"ل.س";
+const waTemplate=()=>AdminOrderTemplate.template({kind:ACC.role==="staff"?"":NOM,marketer:can("pick_marketer")});
+const orderPhone=()=>waDraft()?.source?(AdminOrderTemplate.phone($("op").value)||""):$("op").value.trim();
+
+function orderTemplatePanel(open=false){
+  return `<details class="order-template" id="order-template"${open?" open":""}><summary>كليشة الطلب من واتساب</summary>
+    <div class="order-template-body">
+      <p id="wa-help" class="mut">اكتب سعر بيع القطعة بعملة الطلب (${esc(waCurrency())}) شاملًا ربح المسوّقة. أجور التوصيل أو الشحن تُضاف في النموذج.</p>
+      <label for="wapaste">نص الطلب</label>
+      <textarea id="wapaste" rows="5" aria-describedby="wa-help" placeholder="الصق كليشة الطلب هنا"></textarea>
+      <div class="order-template-actions"><button type="button" id="wa-fill" class="b" onclick="fillFromWa()">تعبئة النموذج</button><button type="button" class="b o" onclick="copyWaTpl()">نسخ الكليشة</button></div>
+      <div id="wares" aria-live="polite"></div>
+      <details id="wa-template-example"><summary>عرض الكليشة</summary><textarea id="watpl" rows="9" aria-label="الكليشة الجاهزة للنسخ" readonly>${esc(waTemplate())}</textarea></details>
+    </div></details>`;
+}
+
+function waIssues(){
+  const paste=$("wapaste"), rows=$("orows"), draft=waDraft();
+  if(!paste||!rows) return [];
+  const source=paste.value.trim();
+  if(source&&source!==draft?.source){
+    const messages=draft?.attempt?.source===source?draft.attempt.issues:["اضغط «تعبئة النموذج» لتطبيق النص أو امسحه لمتابعة الإدخال الحالي."];
+    return messages.map(message=>({step:0,field:paste,message}));
+  }
+  if(!draft?.source) return [];
+
+  const issues=[];
+  const add=(step,field,message,choices=[])=>issues.push({step,field,message,choices});
+  if(!$("on").value.trim()) add(0,$("on"),"أدخل اسم الزبون.");
+  if(!orderPhone()) add(0,$("op"),"أدخل رقم موبايل واحدًا بصيغة صحيحة.");
+  if(!$("og").value) add(0,$("og"),draft.governorate?"اختر المحافظة المطابقة لـ «"+draft.governorate+"».":"اختر محافظة الزبون.",draft.governorateChoices);
+  if(!$("oa").value.trim()) add(0,$("oa"),"أدخل عنوان الزبون.");
+  if($("om").value.trim()&&!AdminOrderTemplate.validLink($("om").value.trim())) add(0,$("om"),"صحّح رابط الخريطة أو اتركه فارغًا.");
+  if(draft.marketer) add(2,$("omkb"),"اختر المسوّقة المطابقة لـ «"+draft.marketer.name+"».",draft.marketer.choices);
+
+  if(!rows.childElementCount) add(1,rows.nextElementSibling,"أضف منتجًا واحدًا على الأقل.");
+  [...rows.children].forEach((row,index)=>{
+    const item=draft.items.get(row), select=row.querySelector("select"), qty=row.querySelector(".q"), price=row.querySelector(".pr");
+    const label=item?.name?"«"+item.name+"»":"البند "+(item?.number??index+1);
+    if(!D.products.some(product=>product.active&&product.id===select.value)) add(1,select,"اختر منتجًا مفعّلًا لـ "+label+".",item?.choices);
+    if(AdminOrderTemplate.quantity(qty.value)===null) add(1,qty,"صحّح كمية "+label+".");
+    if(AdminOrderTemplate.price(price.value,waCurrency())===null) add(1,price,"أدخل سعر بيع صحيحًا للقطعة في "+label+(!price.value&&item?.price?" ("+item.price+")":"")+".");
   });
-  function addP(l){ const t=l.replace(/^[-•·▪●\s]+/,"").replace(/^\d+\s*[.)]\s*/,"");
-    const m=t.match(/^(.+?)\s*[×xX✕*]\s*(\d+)\s*(?:[=:@]\s*([\d.,]+))?\s*$/)||t.match(/^(.+?)\s*[-–]\s*(\d+)\s*(?:[=:@]\s*([\d.,]+))?\s*$/);
-    if(m) out.items.push({name:m[1].trim(),qty:parseInt(nrm(m[2])),price:m[3]?parseFloat(nrm(m[3]).replace(/,/g,"")):undefined});
-    else if(t.trim()) out.items.push({name:t.trim(),qty:1}) }
-  out.phone=nrm(out.phone).replace(/[^\d+]/g,"");
-  if(!out.map){ const u=String(text).match(/https?:\/\/\S+/); if(u) out.map=u[0] }
-  out.addr=out.addr.trim(); out.note=out.note.trim(); return out;
+  return issues;
 }
+
+function renderWaReview(){
+  const status=$("wares");
+  if(!status) return;
+  const problems=waIssues(), draft=waDraft();
+  status.innerHTML=problems.length?`<ul class="order-template-issues">${problems.map(({field,message,choices=[]})=>`<li>${esc(message)}
+    ${choices.length?`<div class="order-template-actions">${choices.map(choice=>`<button type="button" class="b s o" data-wa-choice="${esc(choice.id)}" data-wa-field="${field.id||[...$("orows").children].indexOf(field.closest(".row"))}">${esc(choice.name)}${choice.governorate?" · "+esc(choice.governorate):""}${choice.price!==undefined?" · "+money(choice.price):""}${choice.disambiguator?" · "+esc(choice.disambiguator):""}</button>`).join("")}</div>`:""}</li>`).join("")}</ul>`
+    :draft?.source?`<p class="order-template-ready">تمت تعبئة الكليشة. ${NOM==="shipping"?"اختر شركة الشحن وراجع الأجور قبل التأكيد.":"راجع المنتجات والأسعار قبل التأكيد."}</p>`:"";
+}
+
+function waMatches(value,entries){
+  const result=AdminOrderTemplate.matchName(value,entries);
+  result.suggestions=result.suggestions.map(entry=>{
+    const duplicate=result.suggestions.some(other=>other!==entry&&other.name===entry.name&&other.price===entry.price&&other.governorate===entry.governorate);
+    return duplicate?{...entry,disambiguator:entry.phone?.slice(-4)||entry.id.slice(-6)}:entry;
+  });
+  return result;
+}
+
 function fillFromWa(){
-  const t=$("wapaste").value; if(!t.trim()) return toast("الصق رسالة الواتساب أولاً");
-  const r=parseWa(t), warn=[];
-  $("on").value=r.name; $("op").value=r.phone;
-  if(r.gov){ const g=GOVS.find(x=>nrm(x)===nrm(r.gov))||GOVS.find(x=>nrm(r.gov).includes(nrm(x))); if(g){ $("og").value=g } else warn.push("محافظة غير معروفة: "+r.gov) } $("oa").value=r.addr; $("om").value=r.map; $("onote").value=r.note;
-  if(!r.name) warn.push("لم أجد الاسم"); if(!r.phone) warn.push("لم أجد رقم الهاتف");
-  if(r.mk&&$("omk")){ const m=pickBy(D.marketers.filter(x=>x.active!==false),r.mk); if(m) setMk(m.id); else warn.push("المسوقة غير معروفة: "+r.mk) }
-  if(r.cap&&$("oc")){ const c=pickBy(D.captains.filter(x=>x.active!==false),r.cap); if(c) $("oc").value=c.id; else warn.push("الكابتن غير معروف: "+r.cap) }
-  if($("og").value) autoCap();
-  let n=0;
-  if(r.items.length){ $("orows").innerHTML=""; const act=D.products.filter(p=>p.active);
-    r.items.forEach(i=>{ const p=pickBy(act,i.name); if(!p||!(i.qty>0)){ warn.push("منتج غير معروف: "+i.name); return }
-      addRow("orows"); const row=$("orows").lastChild; row.querySelector("select").value=p.id; row.querySelector(".q").value=i.qty;
-      row.querySelector(".pr").value=(i.price!==undefined&&!isNaN(i.price))?i.price:p.price; n++ });
-    }
-  upd();
-  $("wares").innerHTML=warn.length?`<div style="color:#b45309;margin-top:8px">⚠ راجع قبل الإنشاء:<br>${warn.map(esc).join("<br>")}</div>`:`<div style="color:#16a34a;margin-top:8px">✓ تمت تعبئة بيانات الزبون. اختر الكابتن والمنتجات ثم اضغط إنشاء الطلب.</div>`;
+  const source=$("wapaste").value.trim(), rows=$("orows");
+  if(!source) return toast("الصق كليشة الطلب أولًا");
+  if(source===waDraft()?.source) return renderWaReview();
+  const {fields,items,issues}=AdminOrderTemplate.parse(source), kind=AdminOrderTemplate.kind(fields.kind);
+  const marketer=AdminOrderTemplate.key(fields.marketer);
+  const hasMarketer=marketer&&!["بدون مسوقه","بدون مسوق","بدون","-","—"].includes(marketer);
+  if(kind===null) issues.push("اكتب نوع الطلب «توصيل» أو «شحن».");
+  if(kind==="shipping"&&ACC.role==="staff") issues.push("إنشاء طلب الشحن متاح للإدارة.");
+  if(hasMarketer&&!$("omk")) issues.push("صلاحيات هذا الحساب لا تتيح اختيار المسوّقة.");
+  if(issues.length){
+    waDrafts.set(rows,{...waDraft(),attempt:{source,issues}});
+    renderWaReview();
+    return;
+  }
+
+  const governorate=waMatches((fields.governorate||"").replace(/^محافظ[ةه]\s+/u,""),GOVS.map(name=>({id:name,name})));
+  const marketerMatch=waMatches(hasMarketer?fields.marketer:"",D.marketers.filter(entry=>entry.active));
+  const draft={source,governorate:fields.governorate,governorateChoices:governorate.suggestions,items:new Map(),marketer:null};
+  if($("omk")) setMk(marketerMatch.match?.id||"");
+  if(hasMarketer&&!marketerMatch.match) draft.marketer={name:fields.marketer,choices:marketerMatch.suggestions};
+  for(const [id,field] of [["on","name"],["oa","address"],["om","map"],["onote","note"]]) $(id).value=fields[field]||"";
+  $("op").value=AdminOrderTemplate.phone(fields.phone)||fields.phone||"";
+  $("og").value=governorate.match?.id||"";
+  if($("oc")) $("oc").value="";
+  for(const id of ["ocar","owb","ocost","ofee"]) if($(id)) $(id).value="";
+  rows.replaceChildren();
+  const products=D.products.filter(product=>product.active);
+  for(const item of items){
+    const product=waMatches(item.name,products);
+    const row=addRow("orows",{
+      name:item.name,
+      productId:product.match?.id||"",
+      quantity:item.qty===undefined?1:AdminOrderTemplate.quantity(item.qty),
+      unitPrice:AdminOrderTemplate.price(item.price,waCurrency()),
+    });
+    draft.items.set(row,{...item,choices:product.suggestions});
+  }
+  waDrafts.set(rows,draft);
+  if(kind&&kind!==NOM) setNom(kind);
+  autoCap();
 }
-function copyWaTpl(){ copyText(WA_TPL).then(()=>toast("تم نسخ الكلاشة","ok")).catch(()=>{ $("watpl").select(); toast("انسخها يدوياً") }) }
+
+function copyWaTpl(){
+  const text=$("watpl");
+  copyText(text.value).then(()=>toast("تم نسخ الكليشة","ok")).catch(()=>{
+    $("wa-template-example").open=true;
+    text.select();
+    toast("انسخ الكليشة يدويًا");
+  });
+}
+
+document.addEventListener("click",event=>{
+  const button=event.target.closest?.("#wares [data-wa-choice]");
+  if(!button) return;
+  const {waChoice,waField}=button.dataset;
+  if(waField==="omkb"){
+    if(D.marketers.some(entry=>entry.active&&entry.id===waChoice)) setMk(waChoice);
+  }else if(waField==="og"){
+    $("og").value=waChoice;
+    autoCap();
+  }else{
+    const select=$("orows").children[Number(waField)]?.querySelector("select");
+    if(select&&[...select.options].some(option=>option.value===waChoice)){
+      select.value=waChoice;
+      rowPick(select);
+    }
+  }
+});
+document.addEventListener("input",event=>{
+  if(event.target.matches?.("#wapaste,#on,#op,#oa,#om")&&$("wares")) renderWaReview();
+});
+
 function autoCap(){
-  const g=$("og").value, h=$("ohint"); if(!$("oc")||!g){ if(h) h.textContent=""; upd(); return }
+  const g=$("og").value, h=$("ohint"), select=$("oc");
+  if(!select||NOM==="shipping"){ if(h) h.textContent=""; upd(); return }
   const open=["new","assigned","in_delivery","no_answer","closed","other"];
-  const cands=[]; D.warehouses.filter(w=>(w.governorates||[]).includes(g)).forEach(w=>whCaps(w).filter(c=>c.active!==false).forEach(c=>cands.push({c,w})));
+  const cands=[]; D.warehouses.filter(w=>g&&(w.governorates||[]).includes(g)).forEach(w=>whCaps(w).filter(c=>c.active).forEach(c=>cands.push({c,w})));
+  if(waDraft()?.source) select.innerHTML=capOptions("","— إسناد لاحقًا —",cands.map(candidate=>candidate.c));
   if(cands.length){
     const load=c=>(D.orders||[]).filter(o=>o.captain_id===c.id&&open.includes(o.status)).length;
     cands.sort((a,b)=>load(a.c)-load(b.c)||a.c.name.localeCompare(b.c.name,"ar"));
-    const p=cands[0]; $("oc").value=p.c.id;
-    if(h) h.innerHTML=`✓ تم اختيار الكابتن تلقائياً: <b>${esc(p.c.name)}</b> (${esc(p.w.name)})`+(cands.length>1?" — "+(ACC.role==="staff"?"":"الأقل طلبات مفتوحة بين ")+cands.length+" كباتن في هذه المحافظة":"");
-  } else { $("oc").value=""; if(h) h.textContent="لا يوجد كابتن مرتبط بمستودع في "+g+" — اختر الكابتن يدوياً أو اتركه للإسناد لاحقاً" }
+    const p=cands[0]; select.value=p.c.id;
+    if(h) h.innerHTML=`تم اختيار الكابتن <b>${esc(p.c.name)}</b> تلقائيًا${p.w.name?" من "+esc(p.w.name):""}.`;
+  } else { select.value=""; if(h) h.textContent=g?"لا يتوفر كابتن يغطي "+g+". سيبقى الطلب بانتظار الإسناد.":"" }
   upd();
 }
 function vNew(){
   if(globalThis.AdminWorkspace?.newOrder())return;
   NOM="delivery";
-  $("main").innerHTML = `<div class="card"><h2>تعبئة من رسالة واتساب</h2>
-    <p class="mut" style="margin:0 0 8px">الصق رسالة الطلب بالصيغة المحددة وسيُعبَّأ النموذج تلقائياً.</p>
-    <textarea id="wapaste" rows="6" placeholder="الصق هنا رسالة الواتساب" style="width:100%"></textarea>
-    <div class="row" style="margin-top:8px"><button class="b" onclick="fillFromWa()">تعبئة الطلب تلقائياً</button><button class="b o" onclick="copyWaTpl()">نسخ الكلاشة المطلوبة</button></div>
-    <div id="wares"></div>
-    <details style="margin-top:8px"><summary class="mut">عرض الكلاشة</summary><textarea id="watpl" rows="7" readonly style="width:100%;margin-top:6px">${WA_TPL}</textarea></details></div>
+  $("main").innerHTML = `<div class="card">${orderTemplatePanel(true)}</div>
    <div class="card"><h2>طلب بيع جديد</h2>
     ${ACC.role!=="staff"?`<div class="seg"><button type="button" id="nm_d" class="on" onclick="setNom('delivery')">🚚 توصيل بكابتن</button><button type="button" id="nm_s" onclick="setNom('shipping')">📦 شحن بشركة</button></div>`:""}
     <div class="row"><label class="mobile-field"><span>اسم الزبون</span><input id="on" placeholder="اسم الزبون" autocomplete="name"></label><label class="mobile-field"><span>رقم الموبايل</span><input id="op" placeholder="رقم موبايل الزبون" dir="ltr" inputmode="tel" autocomplete="tel"></label></div>
-    <div class="row"><label class="mobile-field"><span>عنوان التوصيل</span><input id="oa" placeholder="عنوان الزبون (المنطقة / الشارع / أقرب نقطة)" autocomplete="street-address"></label><label class="mobile-field"><span>رابط الخريطة (اختياري)</span><input id="om" placeholder="رابط الموقع على الخرائط (اختياري)" dir="ltr" type="url" inputmode="url"></label></div>
+    <div class="row"><label class="mobile-field"><span>عنوان الزبون</span><input id="oa" placeholder="عنوان الزبون (المنطقة / الشارع / أقرب نقطة)" autocomplete="street-address"></label><label class="mobile-field"><span>رابط الخريطة (اختياري)</span><input id="om" placeholder="رابط الموقع على الخرائط (اختياري)" dir="ltr" type="url" inputmode="url"></label></div>
     <div class="row"><textarea id="onote" rows="2" placeholder="ملاحظة خاصة بالطلب"></textarea></div>
     <div class="row"><select id="og" onchange="autoCap()">${govOptions("","— محافظة الطلب —")}</select></div>
     ${(can("pick_captain")||can("pick_marketer"))?`<div class="row">${can("pick_captain")?`<select id="oc" onchange="upd()">${capOptions("","— إسناد لاحقاً —")}</select>`:""}${can("pick_marketer")?`<input type="hidden" id="omk" value=""><button type="button" class="pkbtn" id="omkb" onclick="pickMarketer()">— اختر المسوّقة (ابحث) —</button>`:""}</div><div id="ohint" class="mut" style="margin:2px 0 6px;font-size:13px"></div>`:""}
@@ -890,18 +1017,23 @@ function vNew(){
     <div id="otot" class="mut"></div><br>
     <button class="b mobile-submit" onclick="saveOrder()">إنشاء الطلب</button></div>`;
 }
-function upd(){ updFor("orows","otot",()=>{ if(NOM==="shipping"&&$("ofee")) return parseFloat($("ofee").value)||0; const c=D.captains.find(c=>c.id===($("oc")||{}).value);return c?Number(c.delivery_fee):0}); if(EO) updFor("erows","etot",()=>Number(EO.delivery_fee)); globalThis.AdminWorkspace?.decorateNew(); }
+function orderDeliveryFee(){
+  return NOM==="shipping"?Number($("ofee")?.value||0):Number(D.captains.find(c=>c.id===$("oc")?.value)?.delivery_fee||0);
+}
+function upd(){ updFor("orows","otot",orderDeliveryFee); if(EO) updFor("erows","etot",()=>Number(EO.delivery_fee)); renderWaReview(); globalThis.AdminWorkspace?.decorateNew(); }
 function updFor(rid,tid,feeFn){
   if(!$(tid)||!$(rid)) return;
   let sub=0,lst=0;
   [...$(rid).children].forEach(r=>{
     const p=D.products.find(x=>x.id===r.querySelector("select").value), q=parseInt(r.querySelector(".q").value)||0;
-    const lp=p&&p.price!==undefined?Number(p.price):0, up=parseFloat(r.querySelector(".pr").value), a=isNaN(up)?lp:up, d=a-lp, dv=r.querySelector(".dv");
-    sub+=a*q; lst+=lp*q; dv.textContent=d?((d>0?"+":"")+num2(d)):""; dv.className="dv "+(d>0?"up":"dn");
+    const lp=p&&p.price!==undefined?Number(p.price):0, up=parseFloat(r.querySelector(".pr").value), a=isNaN(up)?(r.hasAttribute("data-wa-item")?0:lp):up, d=a-lp, dv=r.querySelector(".dv");
+    sub+=a*q; lst+=lp*q; dv.textContent=p?.price!==undefined&&d&&(!r.hasAttribute("data-wa-item")||!isNaN(up))?((d>0?"+":"")+num2(d)):""; dv.className="dv "+(d>0?"up":"dn");
   });
-  const fee=feeFn(), v=sub-lst;
-  if(ACC.role==="staff"){ $(tid).innerHTML=`المنتجات: <b>${money(sub)}</b> + التوصيل: <b>${money(fee)}</b> = <span class="big">${money(sub+fee)}</span>`; return }
-  $(tid).innerHTML=`المنتجات: <b>${money(sub)}</b> + التوصيل: <b>${money(fee)}</b> = <span class="big">${money(sub+fee)}</span>`
+  if(rid==="orows"&&waIssues().some(issue=>issue.step===1)){ $(tid).textContent="يظهر الإجمالي بعد استكمال المنتجات والأسعار."; return }
+  const fee=feeFn(), v=sub-lst, feeLabel=rid==="orows"&&NOM==="shipping"?"الشحن على الزبون":"التوصيل";
+  const total=`المنتجات: <b>${money(sub)}</b> + ${feeLabel}: <b>${money(fee)}</b> = <span class="big">${money(sub+fee)}</span>`;
+  if(ACC.role==="staff"){ $(tid).innerHTML=total; return }
+  $(tid).innerHTML=total
     +`<div>رأس المال: ${money(lst)} — ربح المسوّقة: <b class="${v>0?"up":v<0?"dn":""}">${v>0?"+":""}${money(v)}</b></div>`;
 }
 function vMyOrders(){
@@ -959,19 +1091,55 @@ async function saveEdit(id){
 }
 async function saveOrder(){
   if(globalThis.AdminWorkspace?.mobile()&&$('aw-order-form'))return AdminWorkspace.saveNewOrder();
-  const name=$("on").value.trim(), phone=$("op").value.trim(), items=readRows("orows");
+  const issue=waIssues()[0];
+  if(issue){
+    if(issue.field.id==="wapaste") $("order-template").open=true;
+    issue.field.focus();
+    return toast(issue.message,"err");
+  }
+  const details=orderCustomerDetails(), {p_name:name,p_phone:phone,p_items:items}=details;
   if(!name||!phone) return toast("أدخل اسم الزبون ورقم الموبايل");
   if(!items.length||items.length!==$("orows").children.length) return toast("أضف البنود بكميات صحيحة");
   if(items.some(i=>i.unit_price!==undefined&&(!Number.isFinite(i.unit_price)||i.unit_price<0))) return toast("سعر غير صالح");
   if(ACC.role==="staff"&&items.some(i=>i.unit_price===undefined)) return toast("اكتب سعر البيع لكل منتج");
-  if(NOM==="shipping"&&ACC.role!=="staff"){
+  const shipping=NOM==="shipping"&&ACC.role!=="staff";
+  const kind=shipping?"shipping":"delivery";
+  if(shipping){
     const car=$("ocar").value; if(!car) return toast("اختر شركة الشحن");
-    if(!($("og")||{}).value) return toast("اختر محافظة الطلب (مطلوبة للشحن)");
-    const cost=parseFloat($("ocost").value||"0"), fee=parseFloat($("ofee").value||"0");
-    if(isNaN(cost)||cost<0||isNaN(fee)||fee<0) return toast("أجور الشحن غير صحيحة","err");
-    if(await run(orderWrite("shipping",{p_name:name,p_phone:phone,p_note:$("onote").value.trim()||null,p_items:items,p_address:$("oa").value.trim()||null,p_map:$("om").value.trim()||null,p_marketer:($("omk")||{}).value||null,p_governorate:$("og").value,p_carrier:car,p_waybill:$("owb").value.trim()||null,p_cost:cost,p_fee:fee,p_wh:$("owh").value||null}),"تم إنشاء الشحنة")){ tab="ship"; renderNav(); refresh() }
-    return }
-  if(await run(orderWrite("delivery",{p_name:name,p_phone:phone,p_note:$("onote").value.trim()||null,p_captain:($("oc")||{}).value||null,p_items:items,p_address:$("oa").value.trim()||null,p_map:$("om").value.trim()||null,p_marketer:($("omk")||{}).value||null,p_governorate:($("og")||{}).value||null}),"تم إنشاء الطلب")){ if(ACC.role==="staff"){ await refresh(); go(can("view_orders")?"orders":"new") } else { tab="orders"; renderNav(); refresh() } }
+    if(!details.p_governorate) return toast("اختر محافظة الطلب (مطلوبة للشحن)");
+    const cost=Number($("ocost").value||0), fee=orderDeliveryFee();
+    if(!Number.isFinite(cost)||cost<0||!Number.isFinite(fee)||fee<0) return toast("أجور الشحن غير صحيحة","err");
+    Object.assign(details,{p_carrier:car,p_waybill:$("owb").value.trim()||null,p_cost:cost,p_fee:fee,p_wh:$("owh").value||null});
+  }else details.p_captain=$("oc")?.value||null;
+
+  if(waDraft()?.source){
+    if($("order-template-confirm")) return;
+    const rows=$("orows"), who=ME;
+    const route=shipping?carName(details.p_carrier):(details.p_captain?cname(details.p_captain):"إسناد الكابتن لاحقًا");
+    const preview=`<div id="order-template-confirm">
+      <p><b>${esc(name)}</b> · <bdi dir="ltr">${esc(phone)}</b><br>${esc(details.p_governorate)}، ${esc(details.p_address)}</p>
+      <p>${esc(route)}${details.p_marketer?" · "+esc(mname(details.p_marketer)):""}</p>
+      ${orderReviewItems(items)}<div class="order-review-total">${$("otot").innerHTML}</div></div>`;
+    if(!await askc(preview,{title:"مراجعة الطلب",ok:shipping?"تأكيد وإنشاء الشحنة":"تأكيد وإنشاء الطلب"})||!rows.isConnected||ME!==who||authGate.blocked) return;
+  }
+  if(await run(orderWrite(kind,details),shipping?"تم إنشاء الشحنة":"تم إنشاء الطلب")){
+    if(ACC.role==="staff"){ await refresh(); go(can("view_orders")?"orders":"new") }
+    else { tab=shipping?"ship":"orders"; renderNav(); refresh() }
+  }
+}
+function orderCustomerDetails(){
+  return {
+    p_name:$("on").value.trim(),p_phone:orderPhone(),p_note:$("onote").value.trim()||null,p_items:readRows("orows"),
+    p_address:$("oa").value.trim()||null,p_map:$("om").value.trim()||null,
+    p_marketer:$("omk")?.value||null,p_governorate:$("og").value||null,
+  };
+}
+function orderReviewItems(items){
+  return items.map(item=>{
+    const product=D.products.find(p=>p.id===item.product_id), price=Number(item.unit_price??product?.price??0);
+    const belowCapital=product?.price!==undefined&&ACC.role!=="staff"&&price<Number(product.price);
+    return `<div class="order-review-item"><div><b>${esc(product?.name||"المنتج")}</b><small>${item.qty} × ${money(price)} للقطعة</small>${belowCapital?'<small class="order-price-warning">سعر البيع أقل من رأس المال.</small>':""}</div><b>${money(item.qty*price)}</b></div>`;
+  }).join("");
 }
 
 /* ================= الشحن (قدموس / الهرم ...) ================= */
@@ -998,10 +1166,13 @@ function shipForm(){
     <div class="row"><select id="owh">${whs.map(w=>`<option value="${w.id}" ${w.is_main?"selected":""}>تخرج البضاعة من: ${esc(w.name)}${w.is_main?" (رئيسي)":""}</option>`).join("")}</select></div>
     <p class="mut" style="margin:4px 0 0;font-size:12.5px">المطلوب تحصيله من الزبون عبر الشركة = المنتجات + أجور الشحن على الزبون. أجور الشحن للشركة تُخصم من ربح الإدارة. تخرج البضاعة من المستودع عند تسليمها للشركة.</p></div>`;
 }
-function setNom(m){ NOM=m; const s=m==="shipping";
+function setNom(m){ if(ACC.role==="staff"||!$("nm_s")) return; const previous=NOM; NOM=m; const s=m==="shipping";
   $("nm_d").classList.toggle("on",!s); $("nm_s").classList.toggle("on",s);
   if($("oc")) $("oc").style.display=s?"none":""; if($("ohint")) $("ohint").style.display=s?"none":"";
-  if($("shpbox")) $("shpbox").style.display=s?"block":"none"; upd() }
+  if($("shpbox")) $("shpbox").style.display=s?"block":"none";
+  if($("watpl")) $("watpl").value=waTemplate();
+  if(!s&&(!$("oc")?.value||(previous!==NOM&&waDraft()?.source))) autoCap(); else upd();
+}
 async function fetchShipOrder(id){
   const {data,error}=await sb.from("orders").select("*, order_items(id, qty, unit_price, list_price, products(name))").eq("id",id).maybeSingle();
   if(error||!data){ toast("تعذّر تحميل الشحنة","err"); return null } return data }
