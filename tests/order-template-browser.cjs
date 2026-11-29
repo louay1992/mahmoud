@@ -64,6 +64,7 @@ async function desktop(page) {
   await page.evaluate(() => { void saveOrder(); });
   await page.locator("#order-template-confirm").waitFor();
   assert.match(await page.locator("#order-template-confirm").innerText(), /30,500[\s\S]*93,999\.75/);
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   assert.equal((await submissions(page)).length, 0);
   await page.getByRole("button", {name: "تأكيد وإنشاء الطلب", exact: true}).click();
   await page.waitForFunction(() => fixtures.calls.some(call => call.rpc === "submit_order"));
@@ -115,7 +116,7 @@ async function mobile(page) {
   assert.deepEqual(request.p_details.p_items, [{product_id: id(2), qty: 2, unit_price: 30500}, {product_id: id(3), qty: 1, unit_price: 32000}]);
 }
 
-(async () => {
+async function testOrderTemplate() {
   const {server, origin} = await serve();
   let browser;
   try {
@@ -137,4 +138,7 @@ async function mobile(page) {
     await browser?.close();
     await new Promise(resolve => server.close(resolve));
   }
-})().catch(error => { console.error(error); process.exitCode = 1; });
+}
+
+module.exports = testOrderTemplate;
+if (require.main === module) testOrderTemplate().catch(error => { console.error(error); process.exitCode = 1; });
