@@ -233,3 +233,6 @@ tr:last-child td{border-bottom:0}
 .order-review-item small{display:block;color:var(--mut);line-height:1.45}
 .order-review-item .order-price-warning{color:#8a410b}
 .order-review-total{margin-top:10px}
+.order-marketer-field{display:grid;gap:6px;margin-block:6px 12px;min-width:0}
+.order-marketer-field>span{font-size:.875rem;font-weight:700}
+.order-marketer-field>.pkbtn{min-width:0;white-space:normal}

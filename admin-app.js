@@ -710,15 +710,26 @@ async function addProductsDlg(id){
   }
   upd();
 }
+function orderMarketerField(){
+  if(!can("pick_marketer")) return "";
+  return `<div class="order-marketer-field" id="order-marketer-field">
+    <span id="order-marketer-label">المسوّقة (اختياري)</span>
+    <input type="hidden" id="omk" value="">
+    <button type="button" class="pkbtn" id="omkb" aria-describedby="order-marketer-label" aria-haspopup="dialog" onclick="pickMarketer()">اختر المسوّقة</button>
+  </div>`;
+}
 async function pickMarketer(){
-  const cur=$("omk").value;
+  const field=$("omk");
+  if(!field||!can("pick_marketer")) return;
+  const cur=field.value;
   const items=D.marketers.filter(m=>m.active||m.id===cur).map(m=>({id:m.id,label:m.name,sub:m.governorate||""}));
-  const r=await pickDlg("اختيار المسوّقة",items,{sel:[cur],none:"بدون مسوّقة"}); if(r) setMk(r[0]);
+  const r=await pickDlg("اختيار المسوّقة",items,{sel:[cur],none:"بدون مسوّقة"});
+  if(r&&field.isConnected) setMk(r[0]);
 }
 function setMk(id){
   const m=D.marketers.find(x=>x.id===id);
   $("omk").value=m?m.id:"";
-  $("omkb").textContent=m?"👤 "+m.name+(m.governorate?" — "+m.governorate:""):"— اختر المسوّقة (ابحث) —";
+  $("omkb").textContent=m?m.name+(m.governorate?" — "+m.governorate:""):"اختر المسوّقة";
   const draft=waDraft();
   if(draft) draft.marketer=null;
   upd();
@@ -901,7 +912,7 @@ function renderWaReview(){
   const problems=waIssues(), draft=waDraft();
   status.innerHTML=problems.length?`<ul class="order-template-issues">${problems.map(({field,message,choices=[]})=>`<li>${esc(message)}
     ${choices.length?`<div class="order-template-actions">${choices.map(choice=>`<button type="button" class="b s o" data-wa-choice="${esc(choice.id)}" data-wa-field="${field.id||[...$("orows").children].indexOf(field.closest(".row"))}">${esc(choice.name)}${choice.governorate?" · "+esc(choice.governorate):""}${choice.price!==undefined?" · "+money(choice.price):""}${choice.disambiguator?" · "+esc(choice.disambiguator):""}</button>`).join("")}</div>`:""}</li>`).join("")}</ul>`
-    :draft?.source?`<p class="order-template-ready">تمت تعبئة الكليشة. ${NOM==="shipping"?"اختر شركة الشحن وراجع الأجور قبل التأكيد.":"راجع المنتجات والأسعار قبل التأكيد."}</p>`:"";
+    :draft?.source?`<p class="order-template-ready">تمت تعبئة الكليشة. ${NOM==="shipping"?"اختر شركة الشحن وحدّد المسوّقة عند الحاجة.":"راجع المنتجات والأسعار قبل التأكيد."}</p>`:"";
 }
 
 function waMatches(value,entries){
@@ -1010,7 +1021,8 @@ function vNew(){
     <div class="row"><label class="mobile-field"><span>عنوان الزبون</span><input id="oa" placeholder="عنوان الزبون (المنطقة / الشارع / أقرب نقطة)" autocomplete="street-address"></label><label class="mobile-field"><span>رابط الخريطة (اختياري)</span><input id="om" placeholder="رابط الموقع على الخرائط (اختياري)" dir="ltr" type="url" inputmode="url"></label></div>
     <div class="row"><textarea id="onote" rows="2" placeholder="ملاحظة خاصة بالطلب"></textarea></div>
     <div class="row"><select id="og" onchange="autoCap()">${govOptions("","— محافظة الطلب —")}</select></div>
-    ${(can("pick_captain")||can("pick_marketer"))?`<div class="row">${can("pick_captain")?`<select id="oc" onchange="upd()">${capOptions("","— إسناد لاحقاً —")}</select>`:""}${can("pick_marketer")?`<input type="hidden" id="omk" value=""><button type="button" class="pkbtn" id="omkb" onclick="pickMarketer()">— اختر المسوّقة (ابحث) —</button>`:""}</div><div id="ohint" class="mut" style="margin:2px 0 6px;font-size:13px"></div>`:""}
+    ${can("pick_captain")?`<div class="row"><select id="oc" onchange="upd()">${capOptions("","— إسناد لاحقاً —")}</select></div><div id="ohint" class="mut" style="margin:2px 0 6px;font-size:13px"></div>`:""}
+    ${orderMarketerField()}
     ${ACC.role!=="staff"?shipForm():""}
     ${ACC.role==="staff"?`<p class="mut" style="margin:4px 0">اكتب <b>سعر البيع</b> لكل منتج.</p>`:`<p class="mut" style="margin:4px 0">السعر المعبّأ تلقائياً هو رأس المال. اكتب <b>سعر البيع</b> لكل بند؛ الزيادة عن رأس المال تُسجَّل ربحاً للمسوّقة بعد التسليم.</p>`}
     ${itemRows("orows",true)}<br><br>
@@ -1162,14 +1174,20 @@ function shipForm(){
   const whs=D.warehouses||[];
   return `<div id="shpbox" class="shpbox" style="display:none"><div style="font-weight:800;margin-bottom:6px">📦 بيانات الشحنة</div>
     <div class="row"><select id="ocar"><option value="">— اختر شركة الشحن —</option>${(D.carriers||[]).filter(c=>c.active).map(c=>`<option value="${c.id}">${esc(c.name)}</option>`).join("")}</select><label class="pfl"><small>رقم البوليصة (يمكن لاحقاً)</small><input id="owb" dir="ltr"></label></div>
-    <div class="row"><label class="pfl"><small>أجور الشحن للشركة</small><input id="ocost" type="number" min="0" step="0.01" placeholder="0"></label><label class="pfl"><small>أجور على الزبون (اختياري)</small><input id="ofee" type="number" min="0" step="0.01" placeholder="0" oninput="upd()"></label></div>
+    <div class="row" id="shipment-charge-fields"><label class="pfl"><small>أجور الشحن للشركة</small><input id="ocost" type="number" min="0" step="0.01" placeholder="0"></label><label class="pfl"><small>أجور على الزبون (اختياري)</small><input id="ofee" type="number" min="0" step="0.01" placeholder="0" oninput="upd()"></label></div>
     <div class="row"><select id="owh">${whs.map(w=>`<option value="${w.id}" ${w.is_main?"selected":""}>تخرج البضاعة من: ${esc(w.name)}${w.is_main?" (رئيسي)":""}</option>`).join("")}</select></div>
     <p class="mut" style="margin:4px 0 0;font-size:12.5px">المطلوب تحصيله من الزبون عبر الشركة = المنتجات + أجور الشحن على الزبون. أجور الشحن للشركة تُخصم من ربح الإدارة. تخرج البضاعة من المستودع عند تسليمها للشركة.</p></div>`;
 }
 function setNom(m){ if(ACC.role==="staff"||!$("nm_s")) return; const previous=NOM; NOM=m; const s=m==="shipping";
   $("nm_d").classList.toggle("on",!s); $("nm_s").classList.toggle("on",s);
   if($("oc")) $("oc").style.display=s?"none":""; if($("ohint")) $("ohint").style.display=s?"none":"";
-  if($("shpbox")) $("shpbox").style.display=s?"block":"none";
+  const shipment=$("shpbox"), marketer=$("order-marketer-field");
+  if(shipment) shipment.style.display=s?"block":"none";
+  if(shipment&&marketer&&previous!==NOM){
+    const next=s?$("shipment-charge-fields"):shipment;
+    next.before(marketer);
+    $("order-marketer-label").textContent=s?"مسوّقة الشحنة (اختياري)":"المسوّقة (اختياري)";
+  }
   if($("watpl")) $("watpl").value=waTemplate();
   if(!s&&(!$("oc")?.value||(previous!==NOM&&waDraft()?.source))) autoCap(); else upd();
 }
@@ -1190,6 +1208,7 @@ async function openShip(id){
     ${drow("رقم البوليصة",o.waybill?`<b dir="ltr">${esc(o.waybill)}</b> <button class="b s o" style="padding:2px 8px" onclick="copyText(${esc(JSON.stringify(o.waybill))}).then(()=>toast('تم النسخ','ok')).catch(()=>toast('تعذّر النسخ'))">نسخ</button>`:'<span style="color:#b45309">لم يُدخل بعد — اضغط «تعديل بيانات الشحنة»</span>')}
     ${drow("الزبون",`${esc(o.customer_name)} · <span dir="ltr">${esc(o.customer_phone)}</span>`)}
     ${drow("الوجهة",esc((o.governorate||"")+(o.customer_address?" — "+o.customer_address:"")))}
+    ${drow("المسوّقة",esc(o.marketer_id?mname(o.marketer_id):"بدون مسوّقة"))}
     ${drow("المطلوب تحصيله (COD)",`<b>${money(o.total)}</b>`)}
     ${drow("أجور الشحن للشركة",money(o.shipping_cost))}
     ${drow("أجور محمَّلة على الزبون",money(o.delivery_fee))}
