@@ -242,7 +242,8 @@ const MAIN_TABS=["home","orders","new","ship"];
 const pendingPR=()=>(D.prs||[]).filter(x=>x.status==="pending").length;
 function renderNav(){
   const n=pendingPR(), bdg=k=>k==="home"&&n?`<i class="bd">${n}</i>`:"";
-  $("side").innerHTML=visTabs().map(([k,l,i])=>`<button class="${tab===k?"on":""}" onclick="go('${k}')">${ic(i)}<span>${l}</span>${bdg(k)}</button>`).join("");
+  const sidebarTab=tab==="coverage"?"warehouses":tab;
+  $("side").innerHTML=visTabs().filter(([key])=>key!=="coverage").map(([k,l,i])=>`<button class="${sidebarTab===k?"on":""}" onclick="go('${k}')">${ic(i)}<span>${l}</span>${bdg(k)}</button>`).join("");
   if(globalThis.AdminMobile?.navigation())return;
   const m=visTabs().filter(t=>MAIN_TABS.includes(t[0])).sort((x,y)=>MAIN_TABS.indexOf(x[0])-MAIN_TABS.indexOf(y[0])).map(([k,l,i])=>k==="new"
     ?`<button class="fab ${tab===k?"on":""}" onclick="go('new',{origin:AdminMotion.anchor(this)})" aria-label="${l}"><span class="pl">${ic("plus")}</span></button>`
@@ -618,6 +619,7 @@ function vWarehouses(){
   }
   $("main").innerHTML = `
   <div class="card"><div class="row" style="justify-content:space-between;align-items:center;margin:0 0 8px"><h2 style="margin:0">المستودعات (${D.warehouses.length})</h2>
+    <button type="button" class="b s o" style="flex:0 0 auto" onclick="go('coverage')">المحافظات والمناطق</button>
     <button class="b s" style="flex:0 0 auto" onclick="CV='addw';vWarehouses();scrollTo({top:0})">+ إضافة مستودع</button></div>
   ${D.warehouses.length?`<div class="tw"><table>
    <tr><th>المستودع</th><th>المحافظة</th><th>الكابتن المرتبط</th><th></th></tr>

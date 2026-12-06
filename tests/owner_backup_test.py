@@ -46,7 +46,13 @@ class OperationsTest(unittest.TestCase):
         production=uri.rsplit('/',1)[0]+'/owner_restore_test';stage_url=uri.rsplit('/',1)[0]+'/owner_stage_test'
         with closing(psycopg2.connect(production)) as db,closing(psycopg2.connect(stage_url)) as stage,tempfile.TemporaryDirectory() as temp:
             root=Path(temp);env=dict(os.environ,PGHOST=parsed.hostname,PGPORT=str(parsed.port or 5432),PGUSER=parsed.username,PGPASSWORD=parsed.password or '',PGDATABASE='owner_restore_test')
+            with db.cursor() as cur:
+                cur.execute("insert into delivery_governorates (name) values ('محافظة المعاينة')")
+                cur.execute("insert into delivery_areas (governorate,name) values ('محافظة المعاينة','المنطقة المحفوظة')")
+            db.commit()
             bk.run_client(['pg_dump','--format=custom','--file='+str(root/'database.dump')],env)
+            bk.run_client(['pg_dump','--format=custom','--file='+str(root/'legacy.dump'),
+                '--exclude-table=public.delivery_governorates','--exclude-table=public.delivery_areas'],env)
             with db.cursor() as cur:
                 cur.execute("select to_regclass('public.order_submissions') is not null")
                 ledger = cur.fetchone()[0]
@@ -60,6 +66,7 @@ class OperationsTest(unittest.TestCase):
                     delete from orders;
                     delete from captains where email='archive@example.test';
                     update captains set active=false,email='current-captain@example.test' where email='old-captain@example.test';
+                    update delivery_areas set name='المنطقة الحالية' where governorate='محافظة المعاينة';
                     insert into orders(order_no,customer_name,customer_phone) overriding system value values(25,'Current customer','555444');
                     select setval('orders_order_no_seq',25)""")
                 if ledger:
@@ -68,7 +75,15 @@ class OperationsTest(unittest.TestCase):
                         from orders where order_no=25""")
             db.commit()
 
-            self.assertEqual(len(op.prepare_data(db,stage,root,root/'database.dump')),2)
+            legacy_business, legacy_copies = op.prepare_data(db,stage,root,root/'legacy.dump')
+            self.assertTrue(op.COVERAGE_TABLES.isdisjoint(legacy_business))
+            self.assertTrue(op.COVERAGE_TABLES.isdisjoint(table for _,table in legacy_copies))
+            with stage.cursor() as cur:
+                cur.execute('drop schema public cascade; create schema public')
+            stage.commit()
+            business, copies = op.prepare_data(db,stage,root,root/'database.dump')
+            self.assertTrue(op.COVERAGE_TABLES.issubset(business))
+            self.assertTrue(op.COVERAGE_TABLES.issubset(table for _,table in copies))
             db.rollback()
             can_encrypt = shutil.which('age') and shutil.which('age-keygen')
             if can_encrypt:
@@ -195,6 +210,8 @@ class OperationsTest(unittest.TestCase):
                 self.assertEqual(cloud.objects,snapshot)
                 with db.cursor() as cur:
                     cur.execute('select name from products');self.assertEqual(cur.fetchone()[0],'Snapshot product')
+                    cur.execute("select name from delivery_areas where governorate='محافظة المعاينة'")
+                    self.assertEqual(cur.fetchall(),[('المنطقة المحفوظة',)])
                     cur.execute('select maintenance,session_cutoff is not null from owner_private.runtime_state');self.assertEqual(cur.fetchone(),(False,True))
                     cur.execute("select encrypted_password from auth.users where email='company@example.test'");self.assertEqual(cur.fetchone()[0],'current-password')
                     cur.execute("select count(*) from auth.users where email='removed@example.test'");self.assertEqual(cur.fetchone()[0],0)

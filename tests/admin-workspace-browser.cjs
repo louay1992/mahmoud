@@ -95,6 +95,9 @@ async function verifyCoverage(context,origin){
   assert.ok(payload.p_captain);
 
   await page.setViewportSize({width:1100,height:844});
+  await page.locator('#side').getByRole('button',{name:'المستودعات',exact:true}).click();
+  await page.getByRole('button',{name:'المحافظات والمناطق',exact:true}).click();
+  await page.getByRole('heading',{name:'المحافظات والمناطق',exact:true}).waitFor();
   await page.evaluate(()=>go('new'));
   await page.locator('#nm_s').click();
   await page.locator('#og').selectOption(province);
