@@ -115,6 +115,49 @@ async function verifyCoverage(context,origin){
  }finally{await page.close();}
 }
 
+async function verifyLegacyOrderEditing(context,origin){
+ const page=await context.newPage();
+ try{
+  await page.goto(origin+'/admin.html');
+  await populate(page,'orders');
+  const legacy=await page.evaluate(()=>{
+   D.deliveryCoverage={governorates:['دمشق','حلب'],areas:[{governorate:'دمشق',name:'المزة'}]};
+   const [delivery, shipment, noProvince]=D.orders;
+   Object.assign(delivery,{status:'assigned',governorate:'محافظة سابقة خارج القائمة',map_url:'https://maps.example.test/old'});
+   delivery.order_items=[{...delivery.order_items[0],product_id:D.products[0].id}];
+   Object.assign(shipment,{fulfillment:'shipping',ship_status:'in_transit',stock_out:true,waybill:'OLD-1001',carrier_id:D.carriers[0].id});
+   Object.assign(noProvince,{governorate:null,customer_address:'قرب المخفر القديم'});
+   noProvince.order_items=[{...noProvince.order_items[0],product_id:D.products[0].id}];
+   return [delivery,shipment,noProvince];
+  });
+  for(const order of legacy){
+   await page.evaluate(id=>openOrder(id),order.id);
+   const details=page.locator('#modal .order-details');
+   await details.getByText(order.customer_address,{exact:true}).waitFor();
+   if(order.governorate)await details.getByText(order.governorate,{exact:true}).waitFor();
+   if(order.waybill)await details.getByText(order.waybill,{exact:true}).waitFor();
+   await details.getByRole('button',{name:/تعديل الطلب/}).click();
+   assert.equal(await page.locator('#eg').inputValue(),order.governorate||'');
+   assert.equal(await page.locator('#ea').inputValue(),order.customer_address);
+   assert.equal(await page.locator('#em2').inputValue(),order.map_url||'');
+   assert.equal(await page.locator('#oarea').count(),0);
+   if(order.stock_out)assert.equal(await page.locator('#erows').count(),0);
+   else assert.equal(Number(await page.locator('#erows .pr').inputValue()),order.order_items[0].unit_price);
+   await page.locator('#en').fill('اسم زبون مصحح');
+   await page.locator('#modal').getByRole('button',{name:'حفظ التعديلات',exact:true}).click();
+   await page.locator('#modal').waitFor({state:'hidden'});
+
+   const payload=await page.evaluate(()=>fixtures.calls.filter(call=>call.rpc==='edit_order').at(-1).args);
+   assert.equal(payload.p_order,order.id);
+   assert.equal(payload.p_info.governorate,order.governorate||'');
+   assert.equal(payload.p_info.address,order.customer_address);
+   assert.equal(payload.p_info.map_url,order.map_url||'');
+   assert.equal(Object.hasOwn(payload,'p_items'),false);
+  }
+  console.log('Legacy delivery, in-transit shipment and order without a governorate retained their original location and item data through edit.');
+ }finally{await page.close();}
+}
+
 (async()=>{
  const {server,origin}=await serve();let browser;
  try{
@@ -137,6 +180,7 @@ async function verifyCoverage(context,origin){
    console.log(width+'px: all administration destinations, long names and retained order stages verified');
   }
   await verifyCoverage(context,origin);
+  await verifyLegacyOrderEditing(context,origin);
   const p=await context.newPage();await p.goto(origin+'/admin.html');await populate(p,'stock');
   await p.locator('#aw-stock-q').fill('فيتامين');assert.equal(await p.locator('#aw-stock-list .aw-record').count(),1);await p.locator('[data-aw="stock-filters"]').click();await p.locator('#aw-stock-wh').selectOption('00000000-0000-0000-0000-000000000101');await p.locator('[data-aw="stock-apply"]').click();assert.match(await p.locator('#aw-stock-list').innerText(),/مخزون منخفض/);
   await p.evaluate(()=>go('warehouses'));await p.locator('[data-aw="warehouse"]').first().click();await p.locator('[data-aw="warehouse-tab"][data-value="invoices"]').click();await p.locator('[data-aw="warehouse-more"]').waitFor();assert.equal(await p.locator('#aw-wh-body article').count(),30);
