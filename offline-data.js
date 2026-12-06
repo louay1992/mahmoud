@@ -179,7 +179,7 @@ class DeliveryOffline {
   }
   wrap(client){
     this.client=client;
-    const offline=this,readRPC=new Set(['get_subscription','working_orders','carrier_balances','carrier_statement','captain_statement','order_history','my_access','staff_lookups','admin_products','dashboard_stats','admin_profit_items','marketer_return_impact']);
+    const offline=this,readRPC=new Set(['get_subscription','working_orders','carrier_balances','carrier_statement','captain_statement','order_history','my_access','staff_lookups','admin_products','dashboard_stats','admin_profit_items','marketer_return_impact','delivery_coverage_options']);
     const overrides=new Map();
     const builder=(target,path,write=false,signal)=>new Proxy(target,{
       get(object,name){
