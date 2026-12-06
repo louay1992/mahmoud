@@ -4,6 +4,7 @@ const {serve,route,populate}=require('./workspace-fixture.cjs');
 async function verifyCoverage(context,origin){
  const page=await context.newPage();
  const province='محافظة المعاينة', area='حي المعاينة', street='شارع الاختبار';
+ const exceptionCaptain='00000000-0000-0000-0000-000000000202';
  try{
   await page.goto(origin+'/admin.html');
   await populate(page,'warehouses');
@@ -23,6 +24,14 @@ async function verifyCoverage(context,origin){
      if(governorate)coverage.areas.push({governorate,name});
      else coverage.governorates.push(name);
      return Promise.resolve({data:name,error:null});
+    }
+    if(name==='set_delivery_area_captain'){
+     const area=coverage.areas.find(area=>area.name===args.p_area&&area.governorate===args.p_governorate);
+     const captain=D.captains.find(c=>c.id===args.p_captain);
+     const quote=captain?{captain_id:captain.id,available:true,delivery_fee:captain.delivery_fee}:null;
+     if(quote)area.captain_override=quote;
+     else delete area.captain_override;
+     return Promise.resolve({data:structuredClone(quote),error:null});
     }
     if(name==='save_warehouse'){
      fixtures.tables.warehouses.find(warehouse=>warehouse.id===args.p_id).governorates=args.p_governorates;
@@ -63,6 +72,11 @@ async function verifyCoverage(context,origin){
   await page.locator('#coverage-governorate-form').evaluate(form=>form.requestSubmit());
   await page.getByText('هذه المحافظة موجودة بالفعل',{exact:true}).waitFor();
   assert.equal(await provinceName.inputValue(),province);
+  await page.getByRole('button',{name:`إضافة استثناء لمنطقة ${area}`,exact:true}).click();
+  await page.locator(`.dlg input[name="pk"][value="${exceptionCaptain}"]`).click();
+  await page.getByRole('button',{name:`تعديل الاستثناء لمنطقة ${area}`,exact:true}).waitFor();
+  assert.match(await page.locator('#coverage-areas').innerText(),/كابتن 2/);
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
 
   await page.evaluate(()=>go('warehouses'));
   await page.getByRole('button',{name:'إدارة',exact:true}).first().click();
@@ -76,6 +90,14 @@ async function verifyCoverage(context,origin){
   await page.locator('#on').fill('زبون المنطقة');
   await page.locator('#op').fill('0944000000');
   await page.locator('#og').selectOption(province);
+  const defaultCaptain=await page.locator('#oc').inputValue();
+  assert.ok(defaultCaptain&&defaultCaptain!==exceptionCaptain);
+  await page.locator('#oarea').selectOption(area);
+  assert.equal(await page.locator('#oc').inputValue(),exceptionCaptain);
+  assert.equal(await page.locator('#oc').isDisabled(),true);
+  await page.locator('#oarea').selectOption('');
+  assert.equal(await page.locator('#oc').inputValue(),defaultCaptain);
+  assert.equal(await page.locator('#oc').isDisabled(),false);
   await page.locator('#oarea').selectOption(area);
   await page.locator('#og').selectOption('دمشق');
   assert.equal(await page.locator('#oarea').inputValue(),'');
@@ -87,12 +109,25 @@ async function verifyCoverage(context,origin){
   await page.evaluate(()=>addRow('orows'));
   await page.locator('[data-aw="new-step"][data-value="3"]').click();
   await page.locator('#aw-review').getByText([province,area,street].join('، '),{exact:true}).waitFor();
+  await page.locator('#aw-review').getByText('كابتن 2',{exact:true}).waitFor();
+  await page.evaluate(()=>{
+   fixtures.deliveryCoverage.areas.find(area=>area.captain_override).captain_override.delivery_fee=6000;
+   fixtures.writeError={code:'P0015',message:'تغيّر إسناد المنطقة. راجع الكابتن وأجور التوصيل وأعد الحفظ'};
+  });
+  await page.locator('[data-aw="new-next"]').click();
+  await page.waitForFunction(()=>document.getElementById('aw-save-error').textContent.includes('تغيّر إسناد المنطقة'));
+  assert.equal(await page.locator('#on').inputValue(),'زبون المنطقة');
+  assert.equal(await page.locator('#oc').isDisabled(),true);
+  assert.equal(await page.evaluate(()=>orderDeliveryFee()),6000);
+  await page.evaluate(()=>{fixtures.writeError=null;});
   await page.locator('[data-aw="new-next"]').click();
   await page.getByRole('heading',{name:'تم إنشاء الطلب',exact:true}).waitFor();
   const payload=await page.evaluate(()=>fixtures.calls.filter(call=>call.rpc==='submit_order').at(-1).args.p_details);
   assert.equal(payload.p_governorate,province);
   assert.equal(payload.p_address,[area,street].join('، '));
-  assert.ok(payload.p_captain);
+  assert.equal(payload.p_captain,exceptionCaptain);
+  assert.equal(payload.p_area_name,area);
+  assert.deepEqual(payload.p_area_route,{captain_id:exceptionCaptain,available:true,delivery_fee:6000});
 
   await page.setViewportSize({width:1100,height:844});
   await page.locator('#side').getByRole('button',{name:'المستودعات',exact:true}).click();
@@ -111,7 +146,14 @@ async function verifyCoverage(context,origin){
   await page.waitForFunction(()=>fixtures.calls.some(call=>call.rpc==='submit_order'&&call.args.p_kind==='shipping'));
   const shipment=await page.evaluate(()=>fixtures.calls.find(call=>call.rpc==='submit_order'&&call.args.p_kind==='shipping').args.p_details);
   assert.equal(shipment.p_address,[area,street].join('، '));
-  console.log('Coverage creation, duplicate validation, warehouse assignment, mobile delivery and desktop shipping address passed.');
+  assert.equal(Object.hasOwn(shipment,'p_area_name'),false);
+  await page.evaluate(()=>go('coverage'));
+  await page.getByLabel('عرض مناطق المحافظة').selectOption(province);
+  await page.getByRole('button',{name:`تعديل الاستثناء لمنطقة ${area}`,exact:true}).click();
+  await page.getByRole('button',{name:'العودة لإسناد المحافظة',exact:true}).click();
+  await page.getByRole('button',{name:`إضافة استثناء لمنطقة ${area}`,exact:true}).waitFor();
+  assert.match(await page.locator('#coverage-areas').innerText(),/إسناد المحافظة/);
+  console.log('Coverage creation, rule setup and removal, mobile assignment and quote refresh, and desktop shipping passed.');
  }finally{await page.close();}
 }
 

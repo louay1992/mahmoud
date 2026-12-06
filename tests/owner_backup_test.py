@@ -48,7 +48,8 @@ class OperationsTest(unittest.TestCase):
             root=Path(temp);env=dict(os.environ,PGHOST=parsed.hostname,PGPORT=str(parsed.port or 5432),PGUSER=parsed.username,PGPASSWORD=parsed.password or '',PGDATABASE='owner_restore_test')
             with db.cursor() as cur:
                 cur.execute("insert into delivery_governorates (name) values ('محافظة المعاينة')")
-                cur.execute("insert into delivery_areas (governorate,name) values ('محافظة المعاينة','المنطقة المحفوظة')")
+                cur.execute("""insert into delivery_areas (governorate,name,has_captain_exception,exception_captain_id)
+                    select 'محافظة المعاينة','المنطقة المحفوظة',true,id from captains where email='archive@example.test'""")
             db.commit()
             bk.run_client(['pg_dump','--format=custom','--file='+str(root/'database.dump')],env)
             bk.run_client(['pg_dump','--format=custom','--file='+str(root/'legacy.dump'),
@@ -210,8 +211,10 @@ class OperationsTest(unittest.TestCase):
                 self.assertEqual(cloud.objects,snapshot)
                 with db.cursor() as cur:
                     cur.execute('select name from products');self.assertEqual(cur.fetchone()[0],'Snapshot product')
-                    cur.execute("select name from delivery_areas where governorate='محافظة المعاينة'")
-                    self.assertEqual(cur.fetchall(),[('المنطقة المحفوظة',)])
+                    cur.execute("""select a.name,a.has_captain_exception,c.name,c.active
+                        from delivery_areas a left join captains c on c.id=a.exception_captain_id
+                        where a.governorate='محافظة المعاينة'""")
+                    self.assertEqual(cur.fetchall(),[('المنطقة المحفوظة',True,'Archive captain',False)])
                     cur.execute('select maintenance,session_cutoff is not null from owner_private.runtime_state');self.assertEqual(cur.fetchone(),(False,True))
                     cur.execute("select encrypted_password from auth.users where email='company@example.test'");self.assertEqual(cur.fetchone()[0],'current-password')
                     cur.execute("select count(*) from auth.users where email='removed@example.test'");self.assertEqual(cur.fetchone()[0],0)

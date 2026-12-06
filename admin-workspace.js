@@ -186,7 +186,7 @@
       `<div class="aw-steps" aria-label="مراحل إنشاء الطلب">${['العميل','المنتجات','التوصيل','المراجعة'].map((l,i)=>`<button type="button" class="aw-step" data-aw="new-step" data-value="${i}" ${i===0?'aria-current="step"':''}>${l}</button>`).join('')}</div>`+
       `<section class="aw-panel aw-order-section" data-step="0"><div class="aw-panel-top"><h2 tabindex="-1">العميل والعنوان</h2>${ACC.role==='full'||can('view_orders')?link('عميل سابق','customer-pick'):''}</div>${orderTemplatePanel()}<div class="aw-fields">${field('on','اسم الزبون','text','','autocomplete="name" enterkeyhint="next"')}${field('op','رقم الموبايل','tel','','dir="ltr" inputmode="tel" autocomplete="tel" enterkeyhint="next"')}${select('og','المحافظة',[['','اختر المحافظة'],...governorateNames().map(g=>[g,g])],'','onchange="autoCap()"')}${orderAreaField('aw-field')}${field('oa','عنوان التوصيل','text','','autocomplete="street-address" placeholder="المنطقة، الشارع وأقرب نقطة"')}${field('om','رابط الخريطة (اختياري)','url','','dir="ltr" inputmode="url"')}<label class="aw-field"><span>ملاحظة للطلب (اختياري)</span><textarea id="onote" rows="2"></textarea></label></div></section>`+
       `<section class="aw-panel aw-order-section" data-step="1" hidden><h2 tabindex="-1">المنتجات والكميات</h2><p class="aw-sub">${ACC.role==='staff'?'أدخل سعر البيع لكل منتج.':'السعر الأولي هو رأس مال المسوّقة؛ عدّله إلى سعر البيع للزبون.'}</p>${itemRows('orows',true)}<p id="aw-items-error" class="aw-error" role="alert"></p><div id="aw-stock-hint" class="aw-stock-hint"></div></section>`+
-      `<section class="aw-panel aw-order-section" data-step="2" hidden><h2 tabindex="-1">التوصيل والدفع</h2>${ACC.role!=='staff'?`<div class="seg"><button type="button" id="nm_d" class="on" data-aw="new-mode" data-value="delivery">${icon('truck')} توصيل بكابتن</button><button type="button" id="nm_s" data-aw="new-mode" data-value="shipping">${icon('box')} شحن بشركة</button></div>`:''}<div class="aw-fields">${can('pick_captain')?`<label class="aw-field" id="aw-cap-label"><span>الكابتن</span><select id="oc" onchange="upd()">${capOptions('','إسناد لاحقًا')}</select><small>تُضاف أجور الكابتن المحدد إلى قيمة الطلب.</small></label>`:''}<div id="ohint" class="aw-sub"></div>${orderMarketerField()}${ACC.role!=='staff'?shipForm():''}</div><div class="aw-note" style="margin-top:18px">الدفع عند الاستلام. راجع قيمة المنتجات والأجور في الملخص قبل التأكيد.</div></section>`+
+      `<section class="aw-panel aw-order-section" data-step="2" hidden><h2 tabindex="-1">التوصيل والدفع</h2>${ACC.role!=='staff'?`<div class="seg"><button type="button" id="nm_d" class="on" data-aw="new-mode" data-value="delivery">${icon('truck')} توصيل بكابتن</button><button type="button" id="nm_s" data-aw="new-mode" data-value="shipping">${icon('box')} شحن بشركة</button></div>`:''}<div class="aw-fields">${can('pick_captain')?`<label class="aw-field" id="aw-cap-label"><span>الكابتن</span><select id="oc" onchange="upd()">${capOptions('','إسناد لاحقًا')}</select><small>تُضاف أجور الكابتن المحدد إلى قيمة الطلب.</small></label>`:''}<div id="ohint" class="aw-sub" role="status"></div>${orderMarketerField()}${ACC.role!=='staff'?shipForm():''}</div><div class="aw-note" style="margin-top:18px">الدفع عند الاستلام. راجع قيمة المنتجات والأجور في الملخص قبل التأكيد.</div></section>`+
       `<section class="aw-panel aw-order-section" data-step="3" hidden><h2 tabindex="-1">مراجعة قبل الإنشاء</h2><div id="aw-review"></div><div id="otot"></div><p id="aw-save-error" class="aw-error" role="alert"></p><div id="aw-uncertain" hidden class="aw-note warn">لم نتلقّ تأكيد الخادم. قد يكون الطلب وصل؛ راجع أحدث الطلبات قبل إعادة الإرسال.<div class="aw-actions">${btn('التحقق من أحدث الطلبات','check-created','','secondary')}</div></div></section></div><div class="aw-form-footer"><div class="aw-total"><span>الإجمالي</span><b id="aw-footer-total">${amt(0)}</b></div>${btn('التالي','new-next','','full')}${btn('رجوع','new-back','','secondary')}</div></div>`);
     decorateNew();return true;
   }
@@ -209,7 +209,7 @@
     if(state.newStep===3){
       $('aw-review').innerHTML=detail('الزبون',esc($('on').value))+detail('الموبايل',`<bdi dir="ltr">${esc(orderPhone())}</bdi>`)
         +detail('العنوان',esc([$('og').value,orderAddress()].filter(Boolean).join('، ')||'لم يُدخل عنوان'))
-        +detail('طريقة التوصيل',NOM==='shipping'?esc(carName($('ocar').value)):($('oc')?.value?esc(cname($('oc').value)):'إسناد لاحقًا'))
+        +detail('طريقة التوصيل',esc(NOM==='shipping'?carName($('ocar').value):orderDeliveryRouteLabel()))
         +($('omk')?detail('المسوّقة',esc($('omk').value?mname($('omk').value):'بدون مسوّقة')):'')
         +($('onote').value.trim()?detail('ملاحظة الطلب',esc($('onote').value.trim())):'')+orderReviewItems(rows);
     }
@@ -273,13 +273,20 @@
     try{
       let request=orderWrite(kind,payload);if(request.abortSignal)request=request.abortSignal(abort.signal);const result=await request;
       if(who!==ME||authGate.blocked)return;
-      if(result.error){if(timedOut||!result.error.code)state.uncertain=true;throw result.error;}
+      if(result.error){
+        if(timedOut||!result.error.code)state.uncertain=true;
+        if(result.error.code==='P0015'){
+          clearTimeout(timer);
+          await refreshOrderAreaQuote();
+        }
+        throw result.error;
+      }
       const id=typeof result.data==='string'?result.data:result.data?.id;
       state.dirty=false;state.uncertain=false;state.created={id,kind,name:payload.p_name,phone:payload.p_phone,at:Date.now()};appRefresh.dirty.clear();
       mount('order-success',`<section class="aw-panel aw-success"><div class="aw-success-symbol">${icon('check')}</div><h1>تم إنشاء ${kind==='shipping'?'الشحنة':'الطلب'}</h1><p class="aw-sub">أكّد الخادم الحفظ للزبون ${esc(payload.p_name)}.</p><div class="aw-actions">${ACC.role==='full'?(id?btn('فتح التفاصيل','created-open',id):btn('فتح الطلبات','created-list')):can('view_orders')?btn('عرض طلباتي','created-list'):''}${btn('إنشاء طلب آخر','new-another','','secondary')}</div></section>`);toast('تم إنشاء الطلب بنجاح','ok');
       void loadAll(false,{signal:AbortSignal.timeout(15000)}).catch(()=>{});
     }catch(e){if(who!==ME||authGate.blocked||!$('aw-order-form'))return;$('aw-save-error').textContent=state.uncertain?'تأخر تأكيد الخادم؛ لا تعِد الإرسال قبل التحقق.':'لم يُحفظ الطلب: '+(e.message||'تحقق من البيانات ثم حاول مجددًا.');$('aw-uncertain').hidden=!state.uncertain;}
-    finally{clearTimeout(timer);if(state.submission===submission)state.saving=false;busy=Math.max(0,busy-1);if(!busy)$('bar').classList.remove('on');if(state.submission===submission&&$('aw-order-form')){controls.filter(n=>n.isConnected).forEach(n=>n.disabled=false);decorateNew();}}
+    finally{clearTimeout(timer);if(state.submission===submission)state.saving=false;busy=Math.max(0,busy-1);if(!busy)$('bar').classList.remove('on');if(state.submission===submission&&$('aw-order-form')){controls.filter(n=>n.isConnected).forEach(n=>n.disabled=Boolean(n.dataset.areaLocked));decorateNew();}}
   }
   async function checkCreated(){
     if(!state.uncertain||state.saving)return;

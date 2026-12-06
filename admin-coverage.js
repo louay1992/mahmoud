@@ -53,6 +53,9 @@
       if (feedback.textContent !== (error?.message || '')) feedback.textContent = error?.message || '';
     }
     const failed = !coverage || D.deliveryCoverageError || screen.failedCoverage === coverage;
+    screen.page.querySelectorAll('[data-coverage-route]').forEach(button => {
+      button.disabled = readOnly || Boolean(screen.pending) || failed;
+    });
     $('coverage-load-error').hidden = !failed;
     const loadMessage = failed ? (coverage
       ? 'تعذّر تحديث المحافظات والمناطق. تُعرض آخر قائمة متاحة.'
@@ -84,8 +87,16 @@
     const areas = coverage.areas.filter(area => area.governorate === governorate)
       .sort((a, b) => a.name.localeCompare(b.name, 'ar'));
     list.innerHTML = areas.length
-      ? `<ul class="dsec" aria-label="المناطق المسجّلة" style="list-style:none">${areas.map(area =>
-        `<li class="dr"><bdi style="min-width:0;overflow-wrap:anywhere">${esc(area.name)}</bdi></li>`).join('')}</ul>`
+      ? `<ul class="dsec" aria-label="المناطق المسجّلة" style="list-style:none">${areas.map(area => {
+        const route = area.captain_override;
+        const captain = D.captains.find(c => c.id === route?.captain_id);
+        const routing = !route ? 'إسناد المحافظة' : route.available ? (captain?.name || 'كابتن المنطقة') : 'كابتن المنطقة غير متاح';
+        const action = route ? 'تعديل الاستثناء' : 'إضافة استثناء';
+        return `<li class="dr" style="flex-wrap:wrap;gap:8px">
+          <div style="min-width:0;overflow-wrap:anywhere"><bdi>${esc(area.name)}</bdi><div class="mut">${esc(routing)}</div></div>
+          <button type="button" class="b s o" data-coverage-route="${esc(area.name)}" aria-label="${action} لمنطقة ${esc(area.name)}">${action}</button>
+        </li>`;
+      }).join('')}</ul>`
       : '<p class="mut">لا توجد مناطق مسجّلة في هذه المحافظة بعد.</p>';
   }
 
@@ -141,6 +152,10 @@
         syncControls(screen);
       };
       $('coverage-retry').onclick = () => retry(screen);
+      $('coverage-areas').onclick = event => {
+        const button = event.target.closest('[data-coverage-route]');
+        if (button && !button.disabled) void setAreaCaptain(screen, button.dataset.coverageRoute);
+      };
     }
 
     const governorates = [...(D.deliveryCoverage?.governorates || [])].sort((a, b) => a.localeCompare(b, 'ar'));
@@ -151,6 +166,51 @@
     select.value = screen.governorate;
     drawAreas(screen);
     syncControls(screen);
+  }
+
+  async function setAreaCaptain(screen, name) {
+    if (!visible(screen) || screen.pending || offline.denied()) return;
+    const governorate = screen.governorate;
+    const area = D.deliveryCoverage?.areas.find(area => area.governorate === governorate && area.name === name);
+    if (!area) return;
+    const captains = D.captains.filter(captain => captain.active && captain.warehouse_id)
+      .sort((a, b) => a.name.localeCompare(b.name, 'ar'))
+      .map(captain => ({id: captain.id, label: captain.name, sub: wname(captain.warehouse_id)}));
+    if (!captains.length && !area.captain_override) {
+      toast('أضف كابتنًا فعّالًا مرتبطًا بمستودع أولًا.', 'err');
+      return;
+    }
+    screen.pending = 'exception';
+    syncControls(screen);
+    try {
+      const selected = await pickDlg(`إسناد طلبات منطقة ${esc(name)} الجديدة`, captains, {
+        sel: [area.captain_override?.captain_id],
+        none: area.captain_override ? 'العودة لإسناد المحافظة' : ''
+      });
+      if (!selected || !visible(screen) || offline.denied()) return;
+      const captain = selected[0] || null;
+      const request = sb.rpc('set_delivery_area_captain', {p_governorate: governorate, p_area: name, p_captain: captain});
+      const message = captain ? 'تم حفظ استثناء إسناد المنطقة.' : 'تمت إعادة المنطقة إلى إسناد المحافظة.';
+      const saved = await run(Promise.resolve(request).then(result => {
+        if (!result.error && sameSession(screen)) {
+          D.deliveryCoverage = {...D.deliveryCoverage, areas: D.deliveryCoverage.areas.map(entry => {
+            if (entry.governorate !== governorate || entry.name !== name) return entry;
+            const updated = {governorate, name};
+            return result.data ? {...updated, captain_override: result.data} : updated;
+          })};
+        }
+        return result;
+      }), message);
+      if (saved && sameSession(screen)) screen.notice = message;
+    } finally {
+      screen.pending = '';
+      if (visible(screen)) {
+        drawAreas(screen);
+        syncControls(screen);
+        [...screen.page.querySelectorAll('[data-coverage-route]')]
+          .find(button => button.dataset.coverageRoute === name)?.focus({preventScroll: true});
+      }
+    }
   }
 
   function rememberLocation(kind, name, governorate) {

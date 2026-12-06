@@ -13,11 +13,16 @@ const message = [
   "ملاحظة الطلب: اتصال قبل الوصول",
 ].join("\n");
 
-async function enter(page, text) {
+async function enter(page, text, fromKeyboard = false) {
   if (await page.locator("#order-template").getAttribute("open") === null) {
     await page.locator("#order-template > summary").click();
   }
-  await page.locator("#wapaste").fill(text);
+  const input = page.locator("#wapaste");
+  await input.fill(fromKeyboard ? "" : text);
+  if (fromKeyboard) {
+    await input.focus();
+    await page.keyboard.insertText(text);
+  }
   await page.getByRole("button", {name: "تعبئة النموذج", exact: true}).click();
 }
 
@@ -97,7 +102,10 @@ async function connectShipmentDatabase(page, db) {
     insert into products(id,name,price,cost) values
       ('${id(2)}','سيروم فيتامين سي',26000,15700), ('${id(3)}','منتج العناية 3',27000,16400);
     update warehouses set is_main=false;
-    insert into warehouses(id,name,is_main) values ('${id(101)}','المستودع الرئيسي',true);
+    insert into warehouses(id,name,is_main,governorates) values
+      ('${id(101)}','المستودع الرئيسي',true,array['ريف دمشق']), ('${id(102)}','مستودع حلب',false,array['حلب']);
+    insert into captains(id,name,warehouse_id,delivery_fee) values
+      ('${id(201)}','كابتن المحافظة','${id(101)}',5000), ('${id(202)}','كابتن المنطقة','${id(102)}',8500);
     insert into stock(warehouse_id,product_id,qty) values
       ('${id(101)}','${id(2)}',10), ('${id(101)}','${id(3)}',10);
     insert into marketers(id,name) values ('${id(302)}','مسوّقة 2');
@@ -105,6 +113,10 @@ async function connectShipmentDatabase(page, db) {
     set role authenticated;
   `);
   await db.query("select set_config('request.jwt.claims',$1,false)", [claims(admin)]);
+  await db.query("select add_delivery_location('جمرايا','ريف دمشق')");
+  await db.query("select set_delivery_area_captain('ريف دمشق','جمرايا',$1)", [id(202)]);
+  await page.exposeFunction("readTestDeliveryCoverage", async () =>
+    (await db.query("select delivery_coverage_options() as coverage")).rows[0].coverage);
   await page.exposeFunction("saveTestReturnPolicy", async setting => {
     await db.query("insert into settings(key,value) values($1,$2) on conflict(key) do update set value=excluded.value",
       [setting.key, setting.value]);
@@ -139,7 +151,8 @@ async function connectShipmentDatabase(page, db) {
     const balances = await db.query("select * from marketer_balances");
     return {data, shipment: result.rows[0].shipment, events: events.rows, balances: balances.rows};
   });
-  await page.evaluate(() => {
+  await page.evaluate(async () => {
+    D.deliveryCoverage = await readTestDeliveryCoverage();
     const from = sb.from;
     fixtures.tables.settings.push({key:"shipment_return_payer",value:"administration"});
     D.settings.shipment_return_payer = "administration";
@@ -153,6 +166,7 @@ async function connectShipmentDatabase(page, db) {
     };
     const rpc = sb.rpc;
     sb.rpc = (name, args) => {
+      if (name === "delivery_coverage_options") return readTestDeliveryCoverage().then(data => ({data, error:null}));
       if (!["submit_order", "set_shipment_status_checked", "record_shipment_return"].includes(name)) return rpc(name, args);
       fixtures.calls.push({rpc:name, args});
       return writeTestShipment(name, args).then(({data, shipment, events, balances}) => {
@@ -167,6 +181,7 @@ async function connectShipmentDatabase(page, db) {
 
 async function mobileShipment(page, db) {
   const text = message + "\n" + [
+    "منطقة الزبون: جمرايا",
     "نوع الطلب: شحن",
     "شركة الشحن: قدموس",
     "الاسم: زبون مختلف",
@@ -178,6 +193,7 @@ async function mobileShipment(page, db) {
   assert.match(await page.locator("#wares").innerText(), /مكرّرة ومختلفة/);
   assert.equal(await page.locator("#on").inputValue(), "");
   await enter(page, text.replace("الاسم: زبون مختلف\n", ""));
+  assert.equal(await page.locator("#oarea").inputValue(), "جمرايا");
   assert.equal(await page.locator("#nm_s").getAttribute("class"), "on");
   assert.equal(await page.locator("#ocar").inputValue(), "");
   assert.equal(await page.locator("#oc").inputValue(), "");
@@ -188,6 +204,8 @@ async function mobileShipment(page, db) {
   await page.locator("#ocar").selectOption(id(601));
   await selectShipmentMarketer(page);
   await page.locator("#nm_d").click();
+  assert.equal(await page.locator("#oc").inputValue(), id(202));
+  assert.ok(await page.locator("#oc").isDisabled());
   assert.ok(await page.locator("#omkb").isVisible());
   await page.locator("#nm_s").click();
   assert.match(await page.locator("#shpbox #omkb").innerText(), /مسوّقة 2/);
@@ -205,6 +223,8 @@ async function mobileShipment(page, db) {
   assert.equal(request.p_details.p_carrier, id(601));
   assert.equal(request.p_details.p_wh, id(101));
   assert.equal(request.p_details.p_captain, undefined);
+  assert.equal(request.p_details.p_area_name, undefined);
+  assert.equal(request.p_details.p_address, "جمرايا، جانب المدرسة");
   assert.equal(request.p_details.p_fee, 9000);
   assert.equal(request.p_details.p_cost, 7000);
   assert.equal(request.p_details.p_marketer, id(302));
@@ -302,6 +322,38 @@ async function mobileShipmentReturn(page, db) {
   assert.match(await page.locator("#modal").innerText(), /المتبقي لها[\s\S]*-2,000[\s\S]*أجور مرتجعات الشحن المخصومة[\s\S]*16,000/);
 }
 
+async function mobileAreaDelivery(page, db) {
+  await page.evaluate(() => { closeStatus(); go("new"); });
+  const text = [
+    "نوع الطلب: توصيل", "اسم الزبون: زبون الإملاء", "رقم موبايل الزبون: ٠٩٤٤٤٢٢١٠٠",
+    "المحافظة: ريف دمشق", "المنطقة: جمرايا", "العنوان: جانب المدرسة",
+    "ملاحظة الطلب: اتصال قبل الوصول", "المنتجات:", "سيروم فيتامين سي × ٢ = ٣٠٬٥٠٠"
+  ].join("\n");
+  await enter(page, text.replace("جمرايا", "حي غير مسجّل"), true);
+  assert.equal(await page.locator("#oarea").inputValue(), "");
+  assert.match(await page.locator("#wares").innerText(), /اسم المنطقة سيظهر في العنوان/);
+  assert.equal(await page.evaluate(() => orderAddress()), "حي غير مسجّل، جانب المدرسة");
+
+  await enter(page, text, true);
+  assert.equal(await page.locator("#oarea").inputValue(), "جمرايا");
+  assert.equal(await page.locator("#op").inputValue(), "0944422100");
+  assert.equal(await page.locator("#oc").inputValue(), id(202));
+  assert.ok(await page.locator("#oc").isDisabled());
+  await page.locator('[data-aw="new-step"][data-value="3"]').click();
+  assert.match(await page.locator("#aw-review").innerText(), /ريف دمشق، جمرايا، جانب المدرسة/);
+  assert.match(await page.locator("#otot").innerText(), /69,500/);
+  await page.getByRole("button", {name: "تأكيد وإنشاء الطلب", exact: true}).click();
+  await page.locator(".aw-success").waitFor();
+  const {p_details: details} = (await submissions(page)).at(-1);
+  assert.equal(details.p_area_name, "جمرايا");
+  const orderId = await page.locator('[data-aw="created-open"]').getAttribute("data-value");
+  assert.deepEqual((await db.query(`select status, captain_id, delivery_fee::int, total::int, customer_address, note
+    from orders where id=$1`, [orderId])).rows[0], {
+    status:"assigned", captain_id:id(202), delivery_fee:8500, total:69500,
+    customer_address:"جمرايا، جانب المدرسة", note:"اتصال قبل الوصول"
+  });
+}
+
 async function mobile(page) {
   const {PGlite} = await import("@electric-sql/pglite");
   const db = new PGlite();
@@ -309,6 +361,7 @@ async function mobile(page) {
     await connectShipmentDatabase(page, db);
     await mobileShipment(page, db);
     await mobileShipmentReturn(page, db);
+    await mobileAreaDelivery(page, db);
   } finally {
     await db.close();
   }
@@ -331,7 +384,7 @@ async function testOrderTemplate() {
       assert.deepEqual(errors, []);
       await context.close();
     }
-    console.log("Order template, shipment delivery, and return charge acknowledgement passed, from the admin form to the marketer balance.");
+    console.log("Legacy and area order templates, delivery assignment, shipment delivery, and return charges passed.");
   } finally {
     await browser?.close();
     await new Promise(resolve => server.close(resolve));

@@ -21,7 +21,7 @@ test('upgrading a live order schema preserves historical data and keeps open ord
   const db = await openDatabase();
   const admin = 'coverage-upgrade-admin@example.test';
   const captainEmail = 'coverage-upgrade-captain@example.test';
-  const [product, warehouse, captain, marketer, carrier] = [71, 72, 73, 74, 75].map(id);
+  const [product, warehouse, captain, marketer, carrier, areaCaptain, areaWarehouse] = [71, 72, 73, 74, 75, 76, 77].map(id);
   const legacyProvince = 'محافظة سابقة خارج القائمة';
   const legacyAddress = 'الحي السابق، البناء ٥';
   const mapUrl = 'https://maps.example.test/legacy';
@@ -69,6 +69,9 @@ test('upgrading a live order schema preserves historical data and keeps open ord
         [warehouse, [legacyProvince, 'دمشق']]);
       await db.query(`insert into captains(id, name, email, warehouse_id, delivery_fee, auth_user_id)
         values ($1, 'كابتن قديم', $2, $3, 5, $4)`, [captain, captainEmail, warehouse, userId(captainEmail)]);
+      await db.query("insert into warehouses(id, name, governorates) values ($1, 'مستودع حلب', array['حلب'])", [areaWarehouse]);
+      await db.query("insert into captains(id, name, warehouse_id, delivery_fee) values ($1, 'كابتن الاستثناء', $2, 9)",
+        [areaCaptain, areaWarehouse]);
       await db.query("insert into stock(warehouse_id, product_id, qty) values ($1, $2, 60)", [warehouse, product]);
       await db.query("insert into marketers(id, name) values ($1, 'مسوّقة قديمة')", [marketer]);
       await db.query("insert into carriers(id, name) values ($1, 'شركة قديمة')", [carrier]);
@@ -101,6 +104,13 @@ test('upgrading a live order schema preserves historical data and keeps open ord
     await db.query('select add_delivery_location($1)', [legacyProvince]);
     await db.query("select add_delivery_location('الحي السابق', $1)", [legacyProvince]);
     assert.deepEqual(await snapshot(), before, 'registering a province or area must not rewrite earlier orders');
+    const setException = assignedCaptain => scalar("select set_delivery_area_captain($1, 'الحي السابق', $2)",
+      [legacyProvince, assignedCaptain]);
+    const quote = await setException(areaCaptain);
+    assert.deepEqual(quote, {captain_id: areaCaptain, available: true, delivery_fee: 9});
+    assert.deepEqual(await snapshot(), before, 'configuring the exception must preserve existing order and accounting rows');
+    await setException(null);
+    assert.deepEqual(await snapshot(), before, 'clearing the exception must preserve existing order and accounting rows');
     assert.equal(await scalar('select governorate from orders where id=$1', [noProvince]), null);
 
     const intactOrder = () => scalar("select (to_jsonb(o) - 'customer_name')::text from orders o where id=$1", [assigned]);
@@ -118,6 +128,16 @@ test('upgrading a live order schema preserves historical data and keeps open ord
     await asUser(captainEmail);
     await db.query('select deliver_order($1, null)', [assigned]);
     assert.equal(await scalar('select status from orders where id=$1', [assigned]), 'delivered');
+
+    await asUser(admin);
+    const details = {
+      p_name: 'توصيل بعد التحديث', p_phone: '0900000003', p_governorate: legacyProvince,
+      p_captain: captain, p_items: JSON.parse(prices), p_address: legacyAddress, p_area_name: 'الحي السابق',
+      p_area_route: await setException(areaCaptain)
+    };
+    const submitted = await scalar("select submit_order($1, 'delivery', $2::jsonb)", [id(80), JSON.stringify(details)]);
+    assert.deepEqual(await rows('select captain_id, delivery_fee::int, total::int, status from orders where id=$1', [submitted]),
+      [{captain_id: areaCaptain, delivery_fee: 9, total: 329, status: 'assigned'}]);
   } finally {
     await db.close();
   }
