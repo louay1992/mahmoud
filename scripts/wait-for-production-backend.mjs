@@ -1,7 +1,7 @@
 import { setTimeout as pause } from 'node:timers/promises';
 import '../app-config.js';
 
-const schemaRelease = '20261127223040';
+const schemaRelease = '20261206121500';
 const applicationOrigin = 'https://applications.nature-care.net';
 const ownerOrigin = 'https://owner.nature-care.net';
 const { supabaseUrl, supabaseAnonKey, functionsPath } = globalThis.DELIVERY_CONFIG;

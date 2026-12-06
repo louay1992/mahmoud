@@ -37,7 +37,10 @@ if(typeof TABS!=='undefined'&&!TABS.some(t=>t[0]==='subscription'))TABS.splice(T
   context.on('page',page=>page.on('pageerror',e=>errors.push(e.message)));
   await context.route('**/*',route=>route.request().url().match(/cdn\.jsdelivr\.net|\/vendor\/supabase\.js/)?route.fulfill({contentType:'application/javascript',body:'window.supabase={createClient:()=>({auth:{getSession:async()=>({data:{session:null}})}})}'}):route.request().url().startsWith(origin+'/')?route.continue():route.abort());
   for(const width of [320,360,390,430]){
-   const page=await context.newPage();await page.setViewportSize({width,height:844});await page.goto(origin+'/admin.html');await populate(page);
+   const page=await context.newPage();
+   // Measure standard cards before the fixture shipments reach the overdue threshold.
+   await page.clock.setFixedTime(new Date('2026-11-26T09:00:00Z'));
+   await page.setViewportSize({width,height:844});await page.goto(origin+'/admin.html');await populate(page);
    assert.equal(await page.locator('.am-home').count(),1);
    assert.equal(await page.locator('#main table').count(),0,'home is an operational dashboard rather than a compressed table');
    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
@@ -129,7 +132,9 @@ if(typeof TABS!=='undefined'&&!TABS.some(t=>t[0]==='subscription'))TABS.splice(T
     return third.getBoundingClientRect().bottom<=document.getElementById('bnav').getBoundingClientRect().top;
    }),`${width}px: three complete shipment cards fit above the bottom bar`);
    await page.screenshot({path:`test-results/admin-redesign-${width}-shipping.png`,fullPage:true});
+   await page.clock.setFixedTime(new Date('2026-12-01T09:00:00Z'));
    await page.locator('#am-ship-chips [data-value="handed"]').click();assert.equal(await page.locator('#shlist .am-order').count(),2,'legacy transit status remains at the carrier stage');
+   assert.equal(await shipments.locator('.am-order-attention').count(),2,'overdue shipment cards still display a follow-up warning');
    await page.locator('#am-ship-chips [data-value="cancelled"]').click();assert.equal(await page.locator('#shlist .am-order').count(),1);
    await page.locator('#am-ship-chips [data-value="all"]').click();await page.locator('#am-ship-query').fill('SY-0049-3');assert.equal(await page.locator('#shlist .am-order').count(),1);
    await page.locator('#shlist .am-primary').click();await page.locator('#modal .sheet').waitFor();assert.match(await page.locator('#modal').innerText(),/SY-0049-3/);await page.evaluate(()=>closeStatus());

@@ -103,11 +103,15 @@ function askf(title,fields,ok="حفظ",o={}){
 }
 
 const GOVS=["دمشق","ريف دمشق","حلب","حمص","حماة","اللاذقية","طرطوس","إدلب","درعا","السويداء","القنيطرة","دير الزور","الرقة","الحسكة"];
-const govOptions=(sel,empty)=>`<option value="">${empty}</option>`+GOVS.map(g=>`<option ${g===sel?"selected":""}>${g}</option>`).join("");
+function governorateNames(previous=[]){
+  const registered=(D.deliveryCoverage?.governorates||[]).filter(g=>!GOVS.includes(g));
+  return [...new Set([...GOVS,...registered.sort((a,b)=>a.localeCompare(b,"ar")),...previous.filter(Boolean)])];
+}
+const govOptions=(sel,empty)=>`<option value="">${esc(empty)}</option>`+governorateNames([sel]).map(g=>`<option value="${esc(g)}" ${g===sel?"selected":""}>${esc(g)}</option>`).join("");
 const whCaps=w=>D.captains.filter(c=>c.warehouse_id===w.id);
 const whCapNames=w=>{const n=whCaps(w).map(c=>esc(c.name)); return n.length?n.join("، "):""};
 const checks=(cls,items,sel)=>`<div class="chk">${items.map(([v,l])=>`<label><input type="checkbox" class="${cls}" value="${esc(v)}" ${sel.includes(v)?"checked":""}> ${esc(l)}</label>`).join("")}</div>`;
-const govChecks=sel=>checks("gvc",GOVS.map(g=>[g,g]),sel);
+const govChecks=sel=>checks("gvc",governorateNames(sel).map(g=>[g,g]),sel);
 const capChecks=(sel)=>checks("wcc",D.captains.filter(c=>c.active||sel.includes(c.id)).map(c=>{const w=D.warehouses.find(x=>x.id===c.warehouse_id);return [c.id,c.name+(w&&!sel.includes(c.id)?" (حالياً: "+w.name+")":"")]}),sel);
 let ACC={role:"none",perms:[]};
 const can=p=>ACC.role==="full"||(ACC.perms||[]).includes(p);
@@ -163,15 +167,22 @@ async function logout(){
 }
 
 let firstLoad=true, ALOAD=0, INITIAL_LOAD_FAILED=false;
+const readDeliveryCoverage=signal=>timedRead(sb.rpc("delivery_coverage_options"),8000,signal);
+function rememberDeliveryCoverage({data,error}){
+  D.deliveryCoverageError=Boolean(error||!Array.isArray(data?.governorates)||!Array.isArray(data?.areas));
+  if(!D.deliveryCoverageError) D.deliveryCoverage=data;
+}
 async function loadStaff(initial,{signal}={}){
   const seq=++ALOAD,who=ME;
-  const [lk,od,st]=await Promise.all([ can("create_orders")?sb.rpc("staff_lookups"):Promise.resolve({data:null}),
+  const queries=[can("create_orders")?sb.rpc("staff_lookups"):Promise.resolve({data:null}),
     can("view_orders")?sb.rpc("working_orders",{p_history_limit:200}):Promise.resolve({data:[]}),
-    sb.from("settings").select("*") ].map(x=>signal&&x.abortSignal?x.abortSignal(signal):x));
+    sb.from("settings").select("*")].map(x=>signal&&x.abortSignal?x.abortSignal(signal):x);
+  const [lk,od,st,coverage]=await Promise.all([...queries,can("create_orders")?readDeliveryCoverage(signal):null]);
   if(signal?.aborted||seq!==ALOAD||who!==ME||authGate.blocked)return false;
   if([lk,od,st].some(x=>x.error)){if(!initial)throw new Error('تعذّر تحميل البيانات');toast('تعذّر تحميل البيانات. حاول مجددًا.','err');return false;}
   [lk,od].forEach(x=>x.error&&toast("خطأ تحميل: "+x.error.message));
   const L=lk.data||{}; D.products=L.products||[]; D.captains=L.captains||[]; D.marketers=L.marketers||[]; D.warehouses=L.warehouses||[]; D.orders=od.data||[];
+  if(coverage) rememberDeliveryCoverage(coverage);
   D.settings=Object.fromEntries((st.data||[]).map(x=>[x.key,x.value])); CUR=D.settings.currency||"";
   const biz=D.settings.business_name||"إدارة كباتن التوصيل"; $("hn").textContent=biz; document.title=biz;
   await offline.checkpoint(D);return true;
@@ -201,11 +212,12 @@ async function loadAll(initial,{signal}={}){
     sb.from("notifications").select("*").order("created_at",{ascending:false}).limit(150),
     sb.from("carriers").select("*").order("name"),
   ];
-  const r = await Promise.all(q.map(x=>signal&&x.abortSignal?x.abortSignal(signal):x));
+  const [coverage,...r] = await Promise.all([readDeliveryCoverage(signal),...q.map(x=>signal&&x.abortSignal?x.abortSignal(signal):x)]);
   if(signal?.aborted||seq!==ALOAD||who!==ME||authGate.blocked)return false;
   if(r.some(x=>x.error)){if(initial)INITIAL_LOAD_FAILED=true;if(!initial)throw new Error('تعذّر تحميل البيانات');toast('تعذّر تحميل البيانات. حاول مجددًا.','err');return false;}
   r.forEach(x => x.error && toast("خطأ تحميل: "+x.error.message));
-  INITIAL_LOAD_FAILED=false; globalThis.AdminWorkspace?.observeOrders(D.orders,r[4].data||[]);
+  INITIAL_LOAD_FAILED=false; rememberDeliveryCoverage(coverage);
+  globalThis.AdminWorkspace?.observeOrders(D.orders,r[4].data||[]);
   [D.products,D.captains,D.warehouses,D.stock,D.orders,D.balances,D.payments,D.invoices,D.movements,D.admins] = r.slice(0,10).map(x => x.data || []);
   D.warehouses.sort((a,b)=>(b.is_main?1:0)-(a.is_main?1:0)||a.name.localeCompare(b.name,"ar"));
   D.settings = Object.fromEntries((r[10].data || []).map(x => [x.key, x.value]));
@@ -224,13 +236,14 @@ const cname = id => (D.captains.find(c=>c.id===id)||{}).name || "—";
 const pname = id => (D.products.find(p=>p.id===id)||{}).name || "—";
 const wname = id => (D.warehouses.find(w=>w.id===id)||{}).name || "—";
 
-const TABS = [["home","الرئيسية","home"],["orders","طلبات التوصيل","box"],["ship","طلبات الشحن","box"],["carriers","شركات الشحن","store"],["new","طلب جديد","plus"],["stock","المخزون","store"],["customers","العملاء","users"],["stats","إحصائيات عامة","wallet"],["profit","الربحية","wallet"],["captains","الكباتن والمستحقات","users"],["warehouses","المستودعات","store"],["marketers","المسوّقات","users"],["products","المنتجات","tag"],["subscription","إدارة الاشتراك","wallet"],["settings","الإعدادات","gear"]];
+const TABS = [["home","الرئيسية","home"],["orders","طلبات التوصيل","box"],["ship","طلبات الشحن","box"],["carriers","شركات الشحن","store"],["new","طلب جديد","plus"],["stock","المخزون","store"],["customers","العملاء","users"],["stats","إحصائيات عامة","wallet"],["profit","الربحية","wallet"],["captains","الكباتن والمستحقات","users"],["warehouses","المستودعات","store"],["coverage","المحافظات والمناطق","store"],["marketers","المسوّقات","users"],["products","المنتجات","tag"],["subscription","إدارة الاشتراك","wallet"],["settings","الإعدادات","gear"]];
 const visTabs=()=>ACC.role==="staff"?TABS.filter(t=>t[0]==="settings"||(t[0]==="new"&&can("create_orders"))||(t[0]==="orders"&&can("view_orders"))):TABS;
 const MAIN_TABS=["home","orders","new","ship"];
 const pendingPR=()=>(D.prs||[]).filter(x=>x.status==="pending").length;
 function renderNav(){
   const n=pendingPR(), bdg=k=>k==="home"&&n?`<i class="bd">${n}</i>`:"";
-  $("side").innerHTML=visTabs().map(([k,l,i])=>`<button class="${tab===k?"on":""}" onclick="go('${k}')">${ic(i)}<span>${l}</span>${bdg(k)}</button>`).join("");
+  const sidebarTab=tab==="coverage"?"warehouses":tab;
+  $("side").innerHTML=visTabs().filter(([key])=>key!=="coverage").map(([k,l,i])=>`<button class="${sidebarTab===k?"on":""}" onclick="go('${k}')">${ic(i)}<span>${l}</span>${bdg(k)}</button>`).join("");
   if(globalThis.AdminMobile?.navigation())return;
   const m=visTabs().filter(t=>MAIN_TABS.includes(t[0])).sort((x,y)=>MAIN_TABS.indexOf(x[0])-MAIN_TABS.indexOf(y[0])).map(([k,l,i])=>k==="new"
     ?`<button class="fab ${tab===k?"on":""}" onclick="go('new',{origin:AdminMotion.anchor(this)})" aria-label="${l}"><span class="pl">${ic("plus")}</span></button>`
@@ -385,7 +398,7 @@ function checkUpdate(){ return appRefresh.checkUpdate(); }
 function applyUpdate(){ return appRefresh.applyUpdate(true); }
 
 
-function render(){ if(globalThis.AdminWorkspace?.dispatch())return; if(ACC.role==="staff") return ({orders:vMyOrders,new:vNew,settings:vSettings})[tab]?.(); return ({home:vHome,stats:vStats,profit:vProfit,customers:vCustomers,subscription:()=>AdminSubscription.render(),settings:vSettings,orders:vOrders,ship:vShip,carriers:vCarriers,new:vNew,stock:vStock,captains:vCaptains,warehouses:vWarehouses,products:vProducts,marketers:vMarketers})[tab]?.() }
+function render(){ if(globalThis.AdminWorkspace?.dispatch())return; if(ACC.role==="staff") return ({orders:vMyOrders,new:vNew,settings:vSettings})[tab]?.(); return ({home:vHome,stats:vStats,profit:vProfit,customers:vCustomers,subscription:()=>AdminSubscription.render(),settings:vSettings,orders:vOrders,ship:vShip,carriers:vCarriers,new:vNew,stock:vStock,captains:vCaptains,warehouses:vWarehouses,coverage:()=>AdminDeliveryCoverage.render(),products:vProducts,marketers:vMarketers})[tab]?.() }
 const mkOptions=(sel,empty)=>`<option value="">${empty}</option>`+D.marketers.filter(m=>m.active||m.id===sel).map(m=>`<option value="${m.id}" ${m.id===sel?"selected":""}>${esc(m.name)}${m.governorate?" — "+esc(m.governorate):""}</option>`).join("");
 const capOptions = (sel,empty,captains=D.captains) => (empty?`<option value="">${empty}</option>`:"") + captains.filter(c=>c.active).map(c=>`<option value="${c.id}" ${c.id===sel?"selected":""}>${esc(c.name)}</option>`).join("");
 
@@ -606,6 +619,7 @@ function vWarehouses(){
   }
   $("main").innerHTML = `
   <div class="card"><div class="row" style="justify-content:space-between;align-items:center;margin:0 0 8px"><h2 style="margin:0">المستودعات (${D.warehouses.length})</h2>
+    <button type="button" class="b s o" style="flex:0 0 auto" onclick="go('coverage')">المحافظات والمناطق</button>
     <button class="b s" style="flex:0 0 auto" onclick="CV='addw';vWarehouses();scrollTo({top:0})">+ إضافة مستودع</button></div>
   ${D.warehouses.length?`<div class="tw"><table>
    <tr><th>المستودع</th><th>المحافظة</th><th>الكابتن المرتبط</th><th></th></tr>
@@ -915,9 +929,11 @@ function renderWaReview(){
   const status=$("wares");
   if(!status) return;
   const problems=waIssues(), draft=waDraft();
+  const areaNote=draft?.area&&$("og").value&&!$("oarea")?.value
+    ?" اسم المنطقة سيظهر في العنوان. اخترها من القائمة إذا كانت مسجّلة." : "";
   status.innerHTML=problems.length?`<ul class="order-template-issues">${problems.map(({field,message,choices=[]})=>`<li>${esc(message)}
     ${choices.length?`<div class="order-template-actions">${choices.map(choice=>`<button type="button" class="b s o" data-wa-choice="${esc(choice.id)}" data-wa-field="${field.id||[...$("orows").children].indexOf(field.closest(".row"))}">${esc(choice.name)}${choice.governorate?" · "+esc(choice.governorate):""}${choice.price!==undefined?" · "+money(choice.price):""}${choice.disambiguator?" · "+esc(choice.disambiguator):""}</button>`).join("")}</div>`:""}</li>`).join("")}</ul>`
-    :draft?.source?`<p class="order-template-ready">تمت تعبئة الكليشة. ${NOM==="shipping"?"اختر شركة الشحن وحدّد المسوّقة عند الحاجة.":"راجع المنتجات والأسعار قبل التأكيد."}</p>`:"";
+    :draft?.source?`<p class="order-template-ready">تمت تعبئة الكليشة. ${NOM==="shipping"?"اختر شركة الشحن وحدّد المسوّقة عند الحاجة.":"راجع المنتجات والأسعار قبل التأكيد."}${areaNote}</p>`:"";
 }
 
 function waMatches(value,entries){
@@ -945,14 +961,16 @@ function fillFromWa(){
     return;
   }
 
-  const governorate=waMatches((fields.governorate||"").replace(/^محافظ[ةه]\s+/u,""),GOVS.map(name=>({id:name,name})));
+  const governorate=waMatches((fields.governorate||"").replace(/^محافظ[ةه]\s+/u,""),governorateNames().map(name=>({id:name,name})));
   const marketerMatch=waMatches(hasMarketer?fields.marketer:"",D.marketers.filter(entry=>entry.active));
-  const draft={source,governorate:fields.governorate,governorateChoices:governorate.suggestions,items:new Map(),marketer:null};
+  const draft={source,governorate:fields.governorate,governorateChoices:governorate.suggestions,
+    area:fields.area,areaPending:Boolean(fields.area),items:new Map(),marketer:null};
   if($("omk")) setMk(marketerMatch.match?.id||"");
   if(hasMarketer&&!marketerMatch.match) draft.marketer={name:fields.marketer,choices:marketerMatch.suggestions};
   for(const [id,field] of [["on","name"],["oa","address"],["om","map"],["onote","note"]]) $(id).value=fields[field]||"";
   $("op").value=AdminOrderTemplate.phone(fields.phone)||fields.phone||"";
   $("og").value=governorate.match?.id||"";
+  if($("oarea")) $("oarea").value="";
   if($("oc")) $("oc").value="";
   for(const id of ["ocar","owb","ocost","ofee"]) if($(id)) $(id).value="";
   rows.replaceChildren();
@@ -1002,9 +1020,72 @@ document.addEventListener("input",event=>{
   if(event.target.matches?.("#wapaste,#on,#op,#oa,#om")&&$("wares")) renderWaReview();
 });
 
+function orderAreaField(fieldClass){
+  return `<div id="order-area-field" hidden><label class="${fieldClass}" for="oarea"><span>المنطقة (اختياري)</span><select id="oarea" aria-label="المنطقة (اختياري)" onchange="orderAreaChanged()"></select></label></div>`;
+}
+function syncOrderArea(governorate){
+  const select=$("oarea");
+  if(!select) return;
+  let selected=select.dataset.governorate===governorate?select.value:"";
+  const areas=(D.deliveryCoverage?.areas||[]).filter(area=>area.governorate===governorate);
+  const draft=waDraft();
+  if(draft?.areaPending&&governorate){
+    selected=AdminOrderTemplate.matchName(draft.area,areas).match?.name||"";
+    draft.areaPending=false;
+  }
+  select.innerHTML='<option value="">اختر المنطقة</option>'+areas.map(area=>`<option value="${esc(area.name)}">${esc(area.name)}</option>`).join("");
+  select.value=areas.some(area=>area.name===selected)?selected:"";
+  select.dataset.governorate=governorate;
+  $("order-area-field").hidden=!areas.length;
+}
+function orderAreaOverride(){
+  const name=$("oarea")?.value, governorate=$("og")?.value;
+  if(NOM!=="delivery"||!name||!governorate) return null;
+  return D.deliveryCoverage?.areas.find(area=>area.governorate===governorate&&area.name===name)?.captain_override||null;
+}
+function orderDeliveryRouteLabel(){
+  const route=orderAreaOverride();
+  if(route) return route.available?(D.captains.find(c=>c.id===route.captain_id)?.name||"كابتن المنطقة"):"بانتظار الإسناد";
+  return $("oc")?.value?cname($("oc").value):"إسناد لاحقًا";
+}
+function orderAreaChanged(){
+  if(orderAreaOverride()||$("oc")?.dataset.areaLocked) autoCap();
+  else upd();
+}
+async function refreshOrderAreaQuote(){
+  const form=$("og"), data=D, who=ME;
+  const result=await readDeliveryCoverage();
+  if(!form?.isConnected||form!==$("og")||data!==D||who!==ME||authGate.blocked) return;
+  rememberDeliveryCoverage(result);
+  if(!D.deliveryCoverageError) autoCap();
+  else toast("تعذّر تحديث إسناد المنطقة. تحقق من الاتصال.","err");
+}
+function orderAddress(){
+  const address=$("oa").value.trim(), area=$("oarea")?.value||waDraft()?.area;
+  if(!area) return address;
+  const includesArea=address.startsWith(area)&&/^\s*(?:$|[،,؛;–—-])/.test(address.slice(area.length));
+  return includesArea?address:[area,address].filter(Boolean).join("، ");
+}
 function autoCap(){
   const g=$("og").value, h=$("ohint"), select=$("oc");
-  if(!select||NOM==="shipping"){ if(h) h.textContent=""; upd(); return }
+  syncOrderArea(g);
+  if(NOM==="shipping"){ if(h) h.textContent=""; upd(); return }
+  const route=orderAreaOverride();
+  if(route){
+    if(select){
+      select.dataset.areaLocked="true";
+      select.disabled=true;
+      select.replaceChildren(new Option(orderDeliveryRouteLabel(),route.available?route.captain_id||"":""));
+    }
+    if(h) h.textContent=route.available?"إسناد تلقائي إلى "+orderDeliveryRouteLabel()+" حسب استثناء المنطقة.":"كابتن المنطقة غير متاح. سيبقى الطلب بانتظار الإسناد.";
+    upd(); return;
+  }
+  if(!select){ if(h) h.textContent=""; upd(); return }
+  if(select.dataset.areaLocked){
+    delete select.dataset.areaLocked;
+    select.disabled=false;
+    select.innerHTML=capOptions("","— إسناد لاحقًا —");
+  }
   const open=["new","assigned","in_delivery","no_answer","closed","other"];
   const cands=[]; D.warehouses.filter(w=>g&&(w.governorates||[]).includes(g)).forEach(w=>whCaps(w).filter(c=>c.active).forEach(c=>cands.push({c,w})));
   if(waDraft()?.source) select.innerHTML=capOptions("","— إسناد لاحقًا —",cands.map(candidate=>candidate.c));
@@ -1025,8 +1106,8 @@ function vNew(){
     <div class="row"><label class="mobile-field"><span>اسم الزبون</span><input id="on" placeholder="اسم الزبون" autocomplete="name"></label><label class="mobile-field"><span>رقم الموبايل</span><input id="op" placeholder="رقم موبايل الزبون" dir="ltr" inputmode="tel" autocomplete="tel"></label></div>
     <div class="row"><label class="mobile-field"><span>عنوان الزبون</span><input id="oa" placeholder="عنوان الزبون (المنطقة / الشارع / أقرب نقطة)" autocomplete="street-address"></label><label class="mobile-field"><span>رابط الخريطة (اختياري)</span><input id="om" placeholder="رابط الموقع على الخرائط (اختياري)" dir="ltr" type="url" inputmode="url"></label></div>
     <div class="row"><textarea id="onote" rows="2" placeholder="ملاحظة خاصة بالطلب"></textarea></div>
-    <div class="row"><select id="og" onchange="autoCap()">${govOptions("","— محافظة الطلب —")}</select></div>
-    ${can("pick_captain")?`<div class="row"><select id="oc" onchange="upd()">${capOptions("","— إسناد لاحقاً —")}</select></div><div id="ohint" class="mut" style="margin:2px 0 6px;font-size:13px"></div>`:""}
+    <div class="row"><label class="mobile-field" for="og"><span>المحافظة</span><select id="og" aria-label="المحافظة" onchange="autoCap()">${govOptions("","— محافظة الطلب —")}</select></label>${orderAreaField("mobile-field")}</div>
+    ${can("pick_captain")?`<div class="row"><select id="oc" onchange="upd()">${capOptions("","— إسناد لاحقاً —")}</select></div>`:""}<div id="ohint" class="mut" role="status" style="margin:2px 0 6px;font-size:13px"></div>
     ${orderMarketerField()}
     ${ACC.role!=="staff"?shipForm():""}
     ${ACC.role==="staff"?`<p class="mut" style="margin:4px 0">اكتب <b>سعر البيع</b> لكل منتج.</p>`:`<p class="mut" style="margin:4px 0">السعر المعبّأ تلقائياً هو رأس المال. اكتب <b>سعر البيع</b> لكل بند؛ الزيادة عن رأس المال تُسجَّل ربحاً للمسوّقة بعد التسليم.</p>`}
@@ -1035,7 +1116,9 @@ function vNew(){
     <button class="b mobile-submit" onclick="saveOrder()">إنشاء الطلب</button></div>`;
 }
 function orderDeliveryFee(){
-  return NOM==="shipping"?Number($("ofee")?.value||0):Number(D.captains.find(c=>c.id===$("oc")?.value)?.delivery_fee||0);
+  if(NOM==="shipping") return Number($("ofee")?.value||0);
+  const route=orderAreaOverride();
+  return Number(route?route.delivery_fee:D.captains.find(c=>c.id===$("oc")?.value)?.delivery_fee||0);
 }
 function upd(){ updFor("orows","otot",orderDeliveryFee); if(EO) updFor("erows","etot",()=>Number(EO.delivery_fee)); renderWaReview(); globalThis.AdminWorkspace?.decorateNew(); }
 function updFor(rid,tid,feeFn){
@@ -1132,23 +1215,30 @@ async function saveOrder(){
   if(waDraft()?.source){
     if($("order-template-confirm")) return;
     const rows=$("orows"), who=ME;
-    const route=shipping?carName(details.p_carrier):(details.p_captain?cname(details.p_captain):"إسناد الكابتن لاحقًا");
+    const route=shipping?carName(details.p_carrier):orderDeliveryRouteLabel();
     const preview=`<div id="order-template-confirm">
       <p><b>${esc(name)}</b> · <bdi dir="ltr">${esc(phone)}</b><br>${esc(details.p_governorate)}، ${esc(details.p_address)}</p>
       <p>${esc(route)}${details.p_marketer?" · "+esc(mname(details.p_marketer)):""}</p>
       ${orderReviewItems(items)}<div class="order-review-total">${$("otot").innerHTML}</div></div>`;
     if(!await askc(preview,{title:"مراجعة الطلب",ok:shipping?"تأكيد وإنشاء الشحنة":"تأكيد وإنشاء الطلب"})||!rows.isConnected||ME!==who||authGate.blocked) return;
   }
-  if(await run(orderWrite(kind,details),shipping?"تم إنشاء الشحنة":"تم إنشاء الطلب")){
+  const governorateField=$("og"), who=ME;
+  const request=Promise.resolve(orderWrite(kind,details)).then(result=>{
+    if(result.error?.code==="P0015"&&governorateField===$("og")&&who===ME) void refreshOrderAreaQuote();
+    return result;
+  });
+  if(await run(request,shipping?"تم إنشاء الشحنة":"تم إنشاء الطلب")){
     if(ACC.role==="staff"){ await refresh(); go(can("view_orders")?"orders":"new") }
     else { tab=shipping?"ship":"orders"; renderNav(); refresh() }
   }
 }
 function orderCustomerDetails(){
+  const area=$("oarea")?.value;
   return {
     p_name:$("on").value.trim(),p_phone:orderPhone(),p_note:$("onote").value.trim()||null,p_items:readRows("orows"),
-    p_address:$("oa").value.trim()||null,p_map:$("om").value.trim()||null,
+    p_address:orderAddress()||null,p_map:$("om").value.trim()||null,
     p_marketer:$("omk")?.value||null,p_governorate:$("og").value||null,
+    ...(NOM==="delivery"&&area?{p_area_name:area,p_area_route:orderAreaOverride()}:{}),
   };
 }
 function orderReviewItems(items){
@@ -1183,9 +1273,9 @@ function shipForm(){
     <div class="row"><select id="owh">${whs.map(w=>`<option value="${w.id}" ${w.is_main?"selected":""}>تخرج البضاعة من: ${esc(w.name)}${w.is_main?" (رئيسي)":""}</option>`).join("")}</select></div>
     <p class="mut" style="margin:4px 0 0;font-size:12.5px">المطلوب تحصيله من الزبون عبر الشركة = المنتجات + أجور الشحن على الزبون. أجور الشحن للشركة تُخصم من ربح الإدارة. تخرج البضاعة من المستودع عند تسليمها للشركة.</p></div>`;
 }
-function setNom(m){ if(ACC.role==="staff"||!$("nm_s")) return; const previous=NOM; NOM=m; const s=m==="shipping";
+function setNom(m){ if(ACC.role==="staff"||!$("nm_s")) return; const previous=NOM; NOM=m; const s=m==="shipping", cap=$("oc");
   $("nm_d").classList.toggle("on",!s); $("nm_s").classList.toggle("on",s);
-  if($("oc")) $("oc").style.display=s?"none":""; if($("ohint")) $("ohint").style.display=s?"none":"";
+  if(cap) cap.style.display=s?"none":""; if($("ohint")) $("ohint").style.display=s?"none":"";
   const shipment=$("shpbox"), marketer=$("order-marketer-field");
   if(shipment) shipment.style.display=s?"block":"none";
   if(shipment&&marketer&&previous!==NOM){
@@ -1194,7 +1284,7 @@ function setNom(m){ if(ACC.role==="staff"||!$("nm_s")) return; const previous=NO
     $("order-marketer-label").textContent=s?"مسوّقة الشحنة (اختياري)":"المسوّقة (اختياري)";
   }
   if($("watpl")) $("watpl").value=waTemplate();
-  if(!s&&(!$("oc")?.value||(previous!==NOM&&waDraft()?.source))) autoCap(); else upd();
+  if(!s&&(!cap?.value||cap.dataset.areaLocked||orderAreaOverride()||(previous!==NOM&&waDraft()?.source))) autoCap(); else upd();
 }
 async function fetchShipOrder(id){
   const {data,error}=await sb.from("orders").select("*, order_items(id, qty, unit_price, list_price, products(name))").eq("id",id).maybeSingle();
@@ -2169,7 +2259,7 @@ let lastReportRefresh=0;
 const appRefresh=new DeliveryRefresh({
   offline,role:'admin',interval:25000,
   active:()=>!!ME&&!authGate.blocked&&$('app').style.display!=='none'&&$('splash').classList.contains('off'),
-  safe:()=>busy===0&&!(pushClient.native?.pending?.size)&&!globalThis.AdminWorkspace?.hasDraft()&&idle()&&tab!=='new'&&!(tab==='settings'&&SSEC),
+  safe:()=>busy===0&&!(pushClient.native?.pending?.size)&&!globalThis.AdminWorkspace?.hasDraft()&&!globalThis.AdminDeliveryCoverage?.editing()&&idle()&&tab!=='new'&&!(tab==='settings'&&SSEC),
   toast,
   fetchData:async({signal,force})=>{
     const screen=tab,result=await loadAll(false,{signal});
@@ -2181,7 +2271,7 @@ const appRefresh=new DeliveryRefresh({
     if(tab==='ship'||tab==='carriers'){const result=await vShip(tab,{quiet:true,signal});return result!==false;}
     if(globalThis.AdminWorkspace?.full()&&['profit','stats','customers'].includes(tab)){if(force||appRefresh.foreground||Date.now()-lastReportRefresh>60000){const result=await ({profit:vProfit,stats:vStats,customers:vCustomers})[tab]({quiet:true,signal});if(result!==false)lastReportRefresh=Date.now();return result!==false;}return true;}
     const y=scrollY,anchor=globalThis.AdminWorkspace?.captureAnchor();
-    if(force||appRefresh.foreground||['home','orders','captains','marketers','products'].includes(tab)||(tab==='stock'&&['list','wh'].includes(SV.v))){
+    if(force||appRefresh.foreground||['home','orders','captains','marketers','products','coverage'].includes(tab)||(tab==='stock'&&['list','wh'].includes(SV.v))){
       await render();if(force&&OD&&$('modal').style.display==='flex')openOrder(OD);
     }
     if(globalThis.AdminWorkspace?.full()&&tab==='stock'&&SV.v==='wh'&&(force||appRefresh.foreground)){const result=await AdminWorkspace.refreshWarehouse();if(tab!==screen||signal.aborted||authGate.blocked||!ME)return false;if(result===false)throw new Error('تعذّر تحديث سجلات المستودع');}
@@ -2203,7 +2293,7 @@ const appRefresh=new DeliveryRefresh({
 offline.configure({
   editing:()=>tab==='new'||(tab==='stock'&&['invoice','transfer'].includes(SV.v))||(tab==='settings'&&!!SSEC)||(tab==='products'&&PSV!=='list')||(tab==='marketers'&&MSV!=='list')||(['captains','warehouses'].includes(tab)&&CV!=='list'),
   sessionEnded:()=>{authGate.closed=true;authGate.storage.setItem(authGate.marker,"1");authGate.clearSession();showLogin();$("main").innerHTML="";$("modal").style.display="none";location.reload();},
-  toast,login:offlineLogin,safe:()=>!appRefresh.hasDraft()&&appRefresh.options.safe(),
+  toast,login:offlineLogin,safe:()=>tab==='coverage'?busy===0:!appRefresh.hasDraft()&&appRefresh.options.safe(),
   capture:()=>appRefresh.options.captureView(),reconnected:v=>appRefresh.options.restoreView(v),
   restore:async record=>{
     ME=record.profile.email;ACC=record.profile.access;D=record.data;CUR=D.settings.currency||"";

@@ -1,5 +1,205 @@
 const assert=require('node:assert/strict'),fs=require('node:fs/promises'),path=require('node:path'),{chromium}=require('playwright');
 const {serve,route,populate}=require('./workspace-fixture.cjs');
+
+async function verifyCoverage(context,origin){
+ const page=await context.newPage();
+ const province='محافظة المعاينة', area='حي المعاينة', street='شارع الاختبار';
+ const exceptionCaptain='00000000-0000-0000-0000-000000000202';
+ try{
+  await page.goto(origin+'/admin.html');
+  await populate(page,'warehouses');
+  await page.evaluate(()=>{
+   fixtures.deliveryCoverage={governorates:['دمشق','ريف دمشق','حلب'],areas:[]};
+   D.deliveryCoverage=structuredClone(fixtures.deliveryCoverage);
+   fixtures.tables.warehouses[0].governorates.push('تغطية قديمة');
+   const rpc=sb.rpc;
+   sb.rpc=(name,args)=>{
+    const coverage=fixtures.deliveryCoverage;
+    if(name==='delivery_coverage_options')return Promise.resolve({data:structuredClone(coverage),error:null});
+    if(name==='add_delivery_location'){
+     const {p_name:name,p_governorate:governorate}=args;
+     if(!governorate&&coverage.governorates.includes(name)){
+      return Promise.resolve({data:null,error:{code:'23505',message:'هذه المحافظة موجودة بالفعل'}});
+     }
+     if(governorate)coverage.areas.push({governorate,name});
+     else coverage.governorates.push(name);
+     return Promise.resolve({data:name,error:null});
+    }
+    if(name==='set_delivery_area_captain'){
+     const area=coverage.areas.find(area=>area.name===args.p_area&&area.governorate===args.p_governorate);
+     const captain=D.captains.find(c=>c.id===args.p_captain);
+     const quote=captain?{captain_id:captain.id,available:true,delivery_fee:captain.delivery_fee}:null;
+     if(quote)area.captain_override=quote;
+     else delete area.captain_override;
+     return Promise.resolve({data:structuredClone(quote),error:null});
+    }
+    if(name==='save_warehouse'){
+     fixtures.tables.warehouses.find(warehouse=>warehouse.id===args.p_id).governorates=args.p_governorates;
+    }
+    return rpc(name,args);
+   };
+  });
+  await page.locator('#admin-more-toggle').click();
+  await page.locator('[data-aw-more-destination="coverage"]').click();
+  await page.getByRole('heading',{name:'المحافظات والمناطق'}).waitFor();
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  assert.equal(await page.getByLabel('عرض مناطق المحافظة').inputValue(),'');
+  assert.equal(await page.getByRole('button',{name:'إضافة منطقة',exact:true}).isDisabled(),true);
+  await page.evaluate(()=>{D.deliveryCoverageError=true;AdminDeliveryCoverage.render();});
+  const retry=page.getByRole('button',{name:'إعادة المحاولة',exact:true});
+  await retry.press('Enter');
+  await retry.waitFor({state:'hidden'});
+  await page.waitForFunction(()=>document.activeElement.id==='coverage-governorate');
+  const provinceName=page.getByLabel('اسم المحافظة',{exact:true});
+  await provinceName.fill(province);
+  await page.getByRole('button',{name:'إضافة محافظة',exact:true}).click();
+  await page.waitForFunction(name=>document.getElementById('coverage-status').textContent.includes(name),province);
+  const parent=page.getByLabel('عرض مناطق المحافظة');
+  const areaName=page.getByLabel('اسم المنطقة',{exact:true});
+  await parent.selectOption(province);
+  await areaName.fill(area);
+  await parent.selectOption('دمشق');
+  assert.equal(await areaName.inputValue(),'');
+  await parent.selectOption(province);
+  assert.equal(await areaName.inputValue(),area);
+  await page.getByRole('button',{name:'إضافة منطقة',exact:true}).click();
+  await page.locator('#coverage-areas').getByText(area,{exact:true}).waitFor();
+  await provinceName.fill('محافظة إضافية');
+  await provinceName.press('Enter');
+  await page.waitForFunction(()=>document.getElementById('coverage-status').textContent.includes('محافظة إضافية'));
+  assert.equal(await parent.inputValue(),province);
+  await provinceName.fill(province);
+  await page.locator('#coverage-governorate-form').evaluate(form=>form.requestSubmit());
+  await page.getByText('هذه المحافظة موجودة بالفعل',{exact:true}).waitFor();
+  assert.equal(await provinceName.inputValue(),province);
+  await page.getByRole('button',{name:`إضافة استثناء لمنطقة ${area}`,exact:true}).click();
+  await page.locator(`.dlg input[name="pk"][value="${exceptionCaptain}"]`).click();
+  await page.getByRole('button',{name:`تعديل الاستثناء لمنطقة ${area}`,exact:true}).waitFor();
+  assert.match(await page.locator('#coverage-areas').innerText(),/كابتن 2/);
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+
+  await page.evaluate(()=>go('warehouses'));
+  await page.getByRole('button',{name:'إدارة',exact:true}).first().click();
+  assert.equal(await page.getByLabel('تغطية قديمة',{exact:true}).isChecked(),true);
+  await page.getByLabel(province,{exact:true}).check();
+  await page.getByRole('button',{name:'حفظ التعديلات',exact:true}).click();
+  await page.getByRole('button',{name:'إدارة',exact:true}).first().waitFor();
+  await page.locator('#main').getByText(province,{exact:false}).first().waitFor();
+
+  await page.evaluate(()=>go('new'));
+  await page.locator('#on').fill('زبون المنطقة');
+  await page.locator('#op').fill('0944000000');
+  await page.locator('#og').selectOption(province);
+  const defaultCaptain=await page.locator('#oc').inputValue();
+  assert.ok(defaultCaptain&&defaultCaptain!==exceptionCaptain);
+  await page.locator('#oarea').selectOption(area);
+  assert.equal(await page.locator('#oc').inputValue(),exceptionCaptain);
+  assert.equal(await page.locator('#oc').isDisabled(),true);
+  await page.locator('#oarea').selectOption('');
+  assert.equal(await page.locator('#oc').inputValue(),defaultCaptain);
+  assert.equal(await page.locator('#oc').isDisabled(),false);
+  await page.locator('#oarea').selectOption(area);
+  await page.locator('#og').selectOption('دمشق');
+  assert.equal(await page.locator('#oarea').inputValue(),'');
+  assert.equal(await page.locator('#order-area-field').isVisible(),false);
+  await page.locator('#og').selectOption(province);
+  await page.locator('#oarea').selectOption(area);
+  await page.locator('#oa').fill(street);
+  await page.locator('[data-aw="new-next"]').click();
+  await page.evaluate(()=>addRow('orows'));
+  await page.locator('[data-aw="new-step"][data-value="3"]').click();
+  await page.locator('#aw-review').getByText([province,area,street].join('، '),{exact:true}).waitFor();
+  await page.locator('#aw-review').getByText('كابتن 2',{exact:true}).waitFor();
+  await page.evaluate(()=>{
+   fixtures.deliveryCoverage.areas.find(area=>area.captain_override).captain_override.delivery_fee=6000;
+   fixtures.writeError={code:'P0015',message:'تغيّر إسناد المنطقة. راجع الكابتن وأجور التوصيل وأعد الحفظ'};
+  });
+  await page.locator('[data-aw="new-next"]').click();
+  await page.waitForFunction(()=>document.getElementById('aw-save-error').textContent.includes('تغيّر إسناد المنطقة'));
+  assert.equal(await page.locator('#on').inputValue(),'زبون المنطقة');
+  assert.equal(await page.locator('#oc').isDisabled(),true);
+  assert.equal(await page.evaluate(()=>orderDeliveryFee()),6000);
+  await page.evaluate(()=>{fixtures.writeError=null;});
+  await page.locator('[data-aw="new-next"]').click();
+  await page.getByRole('heading',{name:'تم إنشاء الطلب',exact:true}).waitFor();
+  const payload=await page.evaluate(()=>fixtures.calls.filter(call=>call.rpc==='submit_order').at(-1).args.p_details);
+  assert.equal(payload.p_governorate,province);
+  assert.equal(payload.p_address,[area,street].join('، '));
+  assert.equal(payload.p_captain,exceptionCaptain);
+  assert.equal(payload.p_area_name,area);
+  assert.deepEqual(payload.p_area_route,{captain_id:exceptionCaptain,available:true,delivery_fee:6000});
+
+  await page.setViewportSize({width:1100,height:844});
+  await page.locator('#side').getByRole('button',{name:'المستودعات',exact:true}).click();
+  await page.getByRole('button',{name:'المحافظات والمناطق',exact:true}).click();
+  await page.getByRole('heading',{name:'المحافظات والمناطق',exact:true}).waitFor();
+  await page.evaluate(()=>go('new'));
+  await page.locator('#nm_s').click();
+  await page.locator('#og').selectOption(province);
+  await page.locator('#oarea').selectOption(area);
+  await page.locator('#oa').fill([area,street].join('، '));
+  await page.locator('#on').fill('زبون الشحنة');
+  await page.locator('#op').fill('0944000001');
+  await page.locator('#ocar').selectOption({label:'قدموس'});
+  await page.evaluate(()=>addRow('orows'));
+  await page.getByRole('button',{name:'إنشاء الطلب',exact:true}).click();
+  await page.waitForFunction(()=>fixtures.calls.some(call=>call.rpc==='submit_order'&&call.args.p_kind==='shipping'));
+  const shipment=await page.evaluate(()=>fixtures.calls.find(call=>call.rpc==='submit_order'&&call.args.p_kind==='shipping').args.p_details);
+  assert.equal(shipment.p_address,[area,street].join('، '));
+  assert.equal(Object.hasOwn(shipment,'p_area_name'),false);
+  await page.evaluate(()=>go('coverage'));
+  await page.getByLabel('عرض مناطق المحافظة').selectOption(province);
+  await page.getByRole('button',{name:`تعديل الاستثناء لمنطقة ${area}`,exact:true}).click();
+  await page.getByRole('button',{name:'العودة لإسناد المحافظة',exact:true}).click();
+  await page.getByRole('button',{name:`إضافة استثناء لمنطقة ${area}`,exact:true}).waitFor();
+  assert.match(await page.locator('#coverage-areas').innerText(),/إسناد المحافظة/);
+  console.log('Coverage creation, rule setup and removal, mobile assignment and quote refresh, and desktop shipping passed.');
+ }finally{await page.close();}
+}
+
+async function verifyLegacyOrderEditing(context,origin){
+ const page=await context.newPage();
+ try{
+  await page.goto(origin+'/admin.html');
+  await populate(page,'orders');
+  const legacy=await page.evaluate(()=>{
+   D.deliveryCoverage={governorates:['دمشق','حلب'],areas:[{governorate:'دمشق',name:'المزة'}]};
+   const [delivery, shipment, noProvince]=D.orders;
+   Object.assign(delivery,{status:'assigned',governorate:'محافظة سابقة خارج القائمة',map_url:'https://maps.example.test/old'});
+   delivery.order_items=[{...delivery.order_items[0],product_id:D.products[0].id}];
+   Object.assign(shipment,{fulfillment:'shipping',ship_status:'in_transit',stock_out:true,waybill:'OLD-1001',carrier_id:D.carriers[0].id});
+   Object.assign(noProvince,{governorate:null,customer_address:'قرب المخفر القديم'});
+   noProvince.order_items=[{...noProvince.order_items[0],product_id:D.products[0].id}];
+   return [delivery,shipment,noProvince];
+  });
+  for(const order of legacy){
+   await page.evaluate(id=>openOrder(id),order.id);
+   const details=page.locator('#modal .order-details');
+   await details.getByText(order.customer_address,{exact:true}).waitFor();
+   if(order.governorate)await details.getByText(order.governorate,{exact:true}).waitFor();
+   if(order.waybill)await details.getByText(order.waybill,{exact:true}).waitFor();
+   await details.getByRole('button',{name:/تعديل الطلب/}).click();
+   assert.equal(await page.locator('#eg').inputValue(),order.governorate||'');
+   assert.equal(await page.locator('#ea').inputValue(),order.customer_address);
+   assert.equal(await page.locator('#em2').inputValue(),order.map_url||'');
+   assert.equal(await page.locator('#oarea').count(),0);
+   if(order.stock_out)assert.equal(await page.locator('#erows').count(),0);
+   else assert.equal(Number(await page.locator('#erows .pr').inputValue()),order.order_items[0].unit_price);
+   await page.locator('#en').fill('اسم زبون مصحح');
+   await page.locator('#modal').getByRole('button',{name:'حفظ التعديلات',exact:true}).click();
+   await page.locator('#modal').waitFor({state:'hidden'});
+
+   const payload=await page.evaluate(()=>fixtures.calls.filter(call=>call.rpc==='edit_order').at(-1).args);
+   assert.equal(payload.p_order,order.id);
+   assert.equal(payload.p_info.governorate,order.governorate||'');
+   assert.equal(payload.p_info.address,order.customer_address);
+   assert.equal(payload.p_info.map_url,order.map_url||'');
+   assert.equal(Object.hasOwn(payload,'p_items'),false);
+  }
+  console.log('Legacy delivery, in-transit shipment and order without a governorate retained their original location and item data through edit.');
+ }finally{await page.close();}
+}
+
 (async()=>{
  const {server,origin}=await serve();let browser;
  try{
@@ -21,6 +221,8 @@ const {serve,route,populate}=require('./workspace-fixture.cjs');
    if(width===390)await p.screenshot({path:'test-results/admin-workspace/after-new-review.png'});await p.close();
    console.log(width+'px: all administration destinations, long names and retained order stages verified');
   }
+  await verifyCoverage(context,origin);
+  await verifyLegacyOrderEditing(context,origin);
   const p=await context.newPage();await p.goto(origin+'/admin.html');await populate(p,'stock');
   await p.locator('#aw-stock-q').fill('فيتامين');assert.equal(await p.locator('#aw-stock-list .aw-record').count(),1);await p.locator('[data-aw="stock-filters"]').click();await p.locator('#aw-stock-wh').selectOption('00000000-0000-0000-0000-000000000101');await p.locator('[data-aw="stock-apply"]').click();assert.match(await p.locator('#aw-stock-list').innerText(),/مخزون منخفض/);
   await p.evaluate(()=>go('warehouses'));await p.locator('[data-aw="warehouse"]').first().click();await p.locator('[data-aw="warehouse-tab"][data-value="invoices"]').click();await p.locator('[data-aw="warehouse-more"]').waitFor();assert.equal(await p.locator('#aw-wh-body article').count(),30);

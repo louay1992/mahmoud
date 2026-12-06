@@ -28,7 +28,8 @@ KEY = re.compile(r"delivery-production/(\d{4})/(\d{2})/(\d{2})/(\d{8}T\d{6}Z)-[a
 PRESERVE = {'admins', 'subscription_owners', 'project_subscription', 'subscription_changes', 'subscription_admin_invites', 'push_config', 'native_push_devices', 'native_push_preferences', 'push_subscriptions'}
 BUSINESS = {'captains','captain_payments','carriers','carrier_payments','customers','marketers','marketer_payments','notifications','orders','order_items','order_events','order_item_capital','price_requests','products','settings','shipment_events','stock','stock_invoices','stock_invoice_items','stock_movements','warehouses'}
 EPHEMERAL = {'op_guard'}
-OPTIONAL_RESTORE = {'order_submissions'}
+COVERAGE_TABLES = {'delivery_governorates', 'delivery_areas'}
+OPTIONAL_RESTORE = {'order_submissions'} | COVERAGE_TABLES
 
 
 def connection():
@@ -197,6 +198,9 @@ def prepare_data(production, stage, root, dump):
         tables = {row[0] for row in cur.fetchall()}
         if tables - OPTIONAL_RESTORE != BUSINESS | PRESERVE | EPHEMERAL:
             raise bk.BackupError('SCHEMA_INCOMPATIBLE')
+        coverage_tables = tables & COVERAGE_TABLES
+        if coverage_tables and coverage_tables != COVERAGE_TABLES:
+            raise bk.BackupError('SCHEMA_INCOMPATIBLE')
         business = sorted(BUSINESS | (tables & OPTIONAL_RESTORE))
         cur.execute("select table_schema,table_name,column_name,is_generated from information_schema.columns where table_schema='public' order by ordinal_position")
         columns = {}
@@ -211,13 +215,17 @@ def prepare_data(production, stage, root, dump):
     stage.commit()
     data_sql = root/'data.sql'
     bk.run_client(['pg_restore', '--data-only', '--no-owner', '--no-privileges', '--schema=public', f'--file={data_sql}', str(dump)])
-    copies = {}; copy_pattern = re.compile(r'^COPY ("?[a-z_][a-z0-9_]*"?)\.("?[a-z_][a-z0-9_]*"?) \((.+)\) FROM stdin;\s*$')
+    copies = {}
+    coverage_in_dump = set()
+    copy_pattern = re.compile(r'^COPY ("?[a-z_][a-z0-9_]*"?)\.("?[a-z_][a-z0-9_]*"?) \((.+)\) FROM stdin;\s*$')
     with data_sql.open('r', encoding='utf-8', newline='') as source, stage.cursor() as cur:
         for line in source:
             match = copy_pattern.fullmatch(line)
             if not match:
                 continue
             schema, table = match[1].strip('"'), match[2].strip('"')
+            if schema == 'public' and table in COVERAGE_TABLES:
+                coverage_in_dump.add(table)
             names = [name.strip().strip('"') for name in match[3].split(',')]
             selected = (schema,table) in allowed
             if selected and ((schema,table) in copies or any(name not in columns[(schema,table)] for name in names)):
@@ -239,6 +247,12 @@ def prepare_data(production, stage, root, dump):
     if any(('public', table) not in copies for table in BUSINESS):
         # Older snapshots lacking newly introduced business tables fail closed, before maintenance.
         raise bk.BackupError('SCHEMA_INCOMPATIBLE')
+    if coverage_in_dump:
+        if coverage_in_dump != COVERAGE_TABLES or coverage_tables != COVERAGE_TABLES:
+            raise bk.BackupError('SCHEMA_INCOMPATIBLE')
+    else:
+        # A snapshot from before this feature must preserve the current catalog.
+        business = [table for table in business if table not in COVERAGE_TABLES]
     stage.commit()
     return business, copies
 

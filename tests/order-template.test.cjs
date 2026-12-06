@@ -16,9 +16,18 @@ test("a copied template can be pasted with unused product slots left blank", () 
   assert.deepEqual(result.issues, []);
   assert.equal(order.kind(result.fields.kind), "shipping");
   assert.equal(result.fields.name, "هدى أحمد");
+  assert.equal(result.fields.area, undefined);
   assert.deepEqual(result.items, [{number: 1, name: "سيروم", price: "٥٠٬٠٠٠ ل.س"}]);
   assert.equal(order.price(result.items[0].price), 50000);
   assert.doesNotMatch(order.template({marketer: false}), /المسوّقة|نوع الطلب/);
+});
+
+test("the optional area is read separately from the governorate and address", () => {
+  const updated = order.template().replace("منطقة الزبون: ", "منطقة الزبون: جمرايا");
+  assert.equal(order.parse(updated).fields.area, "جمرايا");
+  const result = order.parse("المحافظة: ريف دمشق\nمنطقة العميل: جَمرايا\nعنوان الزبون: جانب المدرسة\nالشارع: الأول");
+  assert.deepEqual(result.issues, []);
+  assert.deepEqual(result.fields, {governorate: "ريف دمشق", area: "جَمرايا", address: "جانب المدرسة الشارع: الأول"});
 });
 
 test("Arabic ordinals, localized numbers and indexed prices stay attached to their product", () => {
