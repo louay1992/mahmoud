@@ -490,7 +490,7 @@ const mkRows=()=>{
     if(MF.f==="settled"&&!(has&&Math.abs(bal)<0.005)) return false;
     if(MF.f==="pending"&&!(Number(b.pending)!==0)) return false;
     if(MF.f==="none"&&has) return false;
-    if(q&&![b.name,m.governorate,m.phone].some(v=>String(v||"").toLowerCase().includes(q))) return false;
+    if(q&&![b.name,m.governorate,m.phone,b.marketer_id].some(v=>String(v||"").toLowerCase().includes(q))) return false;
     return true;
   });
 };
@@ -502,7 +502,7 @@ function mbList(){
     <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:0 0 6px"><div><div class="mut">الأرباح</div><b>${money(b.earned)}</b></div><div><div class="mut">المسدَّد</div><b>${money(b.paid)}</b></div><div><div class="mut">المتبقي لها</div><span class="big ${b.balance<0?"neg":""}">${money(b.balance)}</span></div></div>
     ${Number(b.pending)?`<div class="mut" style="margin-bottom:8px">أرباح بانتظار التسليم: ${money(b.pending)}</div>`:""}
     ${Number(b.return_charges)?`<div class="mut" style="margin-bottom:8px">أجور مرتجعات الشحن المخصومة: ${money(b.return_charges)}</div>`:""}
-    <div style="display:flex;gap:6px;flex-wrap:wrap"><button class="b s" onclick="payMarketer('${b.marketer_id}')">تسديد دفعة</button><button class="b s o" onclick="mDetails('${b.marketer_id}')">التفاصيل</button><button class="b s o" onclick="editMarketer('${b.marketer_id}')">تعديل</button><button class="b s o" onclick="toggleMarketer('${b.marketer_id}',${m.active===false})">${m.active===false?"تفعيل":"إيقاف"}</button></div></div>`}).join(""):'<p class="mut">لا توجد نتائج مطابقة</p>');
+    <div style="display:flex;gap:6px;flex-wrap:wrap"><button class="b s" onclick="payMarketer('${b.marketer_id}')">تسديد دفعة</button><button class="b s o" onclick="mDetails('${b.marketer_id}')">التفاصيل</button><button class="b s o" onclick="MarketerStatement.open('${b.marketer_id}')">كشف الحساب</button><button class="b s o" onclick="editMarketer('${b.marketer_id}')">تعديل</button><button class="b s o" onclick="toggleMarketer('${b.marketer_id}',${m.active===false})">${m.active===false?"تفعيل":"إيقاف"}</button></div></div>`}).join(""):'<p class="mut">لا توجد نتائج مطابقة</p>');
 }
 function mbFilter(k,v){ MF[k]=v; if(k==="f") document.querySelectorAll("#mbchips .chip").forEach(c=>c.classList.toggle("on",c.dataset.k===v)); mbList() }
 function vMbal(){
@@ -512,7 +512,7 @@ function vMbal(){
   $("main").innerHTML = `<div class="card"><div class="row" style="justify-content:space-between;align-items:center;margin:0 0 8px"><h2 style="margin:0">المسوّقات (${D.marketers.length})</h2>
     <button class="b s" style="flex:0 0 auto" onclick="MSV='add';vMarketers();scrollTo({top:0})">+ إضافة مسوّقة</button></div>
    <div class="mut" style="margin-bottom:10px">مستحقات الكل: <b>${money(tot.b)}</b> · إجمالي الأرباح: ${money(tot.e)} · المسدَّد: ${money(tot.p)}</div>
-   <div class="row"><input id="mbq" placeholder="بحث: اسم المسوّقة أو المحافظة أو الموبايل" value="${esc(MF.q)}" oninput="mbFilter('q',this.value)">
+   <div class="row"><input id="mbq" placeholder="بحث: الاسم أو المحافظة أو الموبايل أو المعرّف" value="${esc(MF.q)}" oninput="mbFilter('q',this.value)">
     <select onchange="mbFilter('g',this.value)"><option value="">كل المحافظات</option>${govs.map(g=>`<option ${MF.g===g?"selected":""}>${esc(g)}</option>`).join("")}</select></div>
    <div class="chips" id="mbchips">${chips.map(([k,l])=>`<button class="chip ${MF.f===k?"on":""}" data-k="${k}" onclick="mbFilter('f','${k}')">${l}</button>`).join("")}</div>
    <div id="mblist"></div>
@@ -534,6 +534,7 @@ function mDetails(id){
   $("modal").innerHTML=`<div class="sheet" style="max-width:720px"><div class="sh-h"><b>${esc(m.name)}${m.governorate?" — "+esc(m.governorate):""}</b><button class="x" onclick="closeStatus()">${ic("x")}</button></div>
    <div class="mut" style="margin-bottom:8px">الأرباح: <b>${money(b.earned||0)}</b> · المسدَّد: <b>${money(b.paid||0)}</b> · المتبقي: <b>${money(b.balance||0)}</b></div>
    ${Number(b.return_charges)?drow("أجور مرتجعات الشحن المخصومة",money(b.return_charges)):""}
+   <button class="b o" onclick="MarketerStatement.open('${id}')">كشف الحساب</button>
    <h3 style="margin:8px 0 4px">طلباتها</h3>
    ${ords.length?`<div class="tw"><table><tr><th>#</th><th>الزبون</th><th>الحالة</th><th>رأس المال</th><th>سعر البيع</th><th>الربح</th></tr>
    ${ords.map(o=>{const p=D.prof[o.id]||{};return `<tr><td>${o.order_no}</td><td>${esc(o.customer_name)}</td><td>${ST[o.status]||o.status}</td><td>${money(p.capital||0)}</td><td>${money(o.items_total)}</td><td class="${o.status==="delivered"?"up":"mut"}">${money(p.profit||0)}</td></tr>`}).join("")}</table></div>`:'<p class="mut">لا توجد طلبات</p>'}
@@ -2104,6 +2105,7 @@ const SOPTS=[{k:"in_delivery",l:"قيد التوصيل",i:"🚚"},{k:"delivered"
 let SM=null;
 function openStatus(id){ const o=D.orders.find(x=>x.id===id); SM={id,k:SOPTS.some(x=>x.k===o.status)?o.status:null,note:o.captain_note||""}; drawStatus() }
 function closeStatus({fade=false}={}){
+  globalThis.MarketerStatement?.dispose();
   const modal=$("modal"), wasMore=AdminWorkspace.isMoreOpen();
   if(modal.style.display==="flex")AdminMotion.retire(modal,{fade});
   SM=null; OD=null; EO=null; modal.style.display="none"; modal.innerHTML="";
