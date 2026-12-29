@@ -2,7 +2,7 @@ name: Check notification flow
 on:
   push:
     branches: [main]
-    paths: ['auth-session.js', 'offline-*', 'vendor/**', 'app-refresh*', 'app-updates*', 'push*.js', 'native-push.js', 'mobile*', 'admin-mobile*', 'account-setup*', 'admin-email*', 'admin-subscription*', 'subscription-*.js', 'subscription-*.css', 'owner*', 'admin-workspace*', 'admin-motion*', 'sw.js', 'captain.html', 'admin.html', 'app-config.js', 'admin-app.js', 'captain-app.js', 'admin.css', 'captain.css', 'manifest-*.json', 'android/**', 'supabase/**', 'tests/**', 'scripts/**', 'package*.json', 'netlify.toml', '.github/workflows/notifications.yml']
+    paths: ['auth-session.js', 'offline-*', 'vendor/**', 'app-refresh*', 'app-updates*', 'push*.js', 'native-push.js', 'mobile*', 'admin-mobile*', 'account-setup*', 'admin-email*', 'admin-subscription*', 'subscription-*.js', 'subscription-*.css', 'owner*', 'admin-workspace*', 'admin-statement*', 'admin-motion*', 'sw.js', 'captain.html', 'admin.html', 'app-config.js', 'admin-app.js', 'captain-app.js', 'admin.css', 'captain.css', 'manifest-*.json', 'android/**', 'supabase/**', 'tests/**', 'scripts/**', 'package*.json', 'netlify.toml', '.github/workflows/notifications.yml']
   # Required checks must run for every PR, including documentation-only changes.
   pull_request:
     branches: [main]
@@ -57,6 +57,7 @@ jobs:
       - run: node tests/owner-operations-browser.cjs
       - run: node tests/subscriber-onboarding-browser.cjs
       - run: node tests/admin-workspace-browser.cjs
+      - run: node tests/marketer-statement-browser.cjs
       - run: node tests/admin-motion-browser.cjs
       - run: node tests/refresh-browser.cjs
       - run: node tests/offline-browser.cjs

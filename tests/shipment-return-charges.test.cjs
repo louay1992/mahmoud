@@ -98,6 +98,14 @@ test("shipment return fees are booked once to the chosen account and insufficien
     assert.deepEqual(await booked(delivered), {company: 11, administration: 11});
     assert.deepEqual(await balance(), {earned: 0, paid: 10, pending: 0, balance: -62.5, return_charges: 52.5});
 
+    // Verify the mobile statement against the actual migrated views, including a paid, then returned delivery.
+    require("../admin-statement-model.js");
+    const rows = async table => (await db.query("select to_jsonb(t) as v from "+table+" t where marketer_id=$1", [marketer])).rows.map(r=>r.v);
+    const book = MarketerLedger.project(await rows("orders"),await rows("order_profits"),await rows("marketer_payments"),(await rows("marketer_balances"))[0]);
+    assert.equal(book.balance,-6250);
+    assert.equal(book.movements.filter(r=>r.kind==="reversal").length,1);
+    assert.equal(MarketerLedger.report(book).fees,-5250);
+
     const cancelled = await create("Cancelled before dispatch");
     await db.query("select set_shipment_status_checked($1,'cancelled',null,false,'preparing',false)", [cancelled]);
     assert.equal((await charge(cancelled)).shipping_return_payer, null);
