@@ -95,7 +95,7 @@ globalThis.MarketerStatement=(()=>{
     const info=r.kind==='pending'?'معلّق '+signed(r.profit):!r.posted?'لا أثر مالي':r.amount>0?'إضافة':r.amount<0?'خصم':'دون تغيير';
     const title=r.p?'دفعة للمسوّقة':L.titles[r.kind]+' <bdi>#'+esc(r.o.order_no)+'</bdi>';
     return `<article class="ms-row ${tone(r.amount)}">${s.picking?`<input type="checkbox" data-mark="${r.key}" aria-label="تحديد الطلب ${esc(r.o.order_no)}" ${s.selected.has(r.key)?'checked':''}>`:''}
-      <details><summary><span><b>${title}</b><small>${date(r.at)} ${s.book.issues.has(r.o?.id)?' · للمراجعة':''}</small></span>
+      <details><summary><span><b>${title}</b>${r.o?.customer_name?`<small>${esc(r.o.customer_name)}</small>`: ''}<small>${date(r.at)} ${s.book.issues.has(r.o?.id)?' · للمراجعة':''}</small></span>
       <span class="ms-value">${r.posted?amount(r.amount):''}<small>${info}</small></span></summary>
       <div class="ms-info">${details(r)}</div></details>
       ${r.posted?`<div class="ms-after">الرصيد بعدها ${amount(r.after)}</div>`:''}</article>`;
@@ -174,25 +174,28 @@ globalThis.MarketerStatement=(()=>{
       if(el.value==='since')form.elements.date.value='movement';
     }else if(['from','to'].includes(el.name))form.elements.period.value='custom';
     else if(form?.id==='ms-export'){
+      if(el.name==='audience'&&el.value==='public')form.querySelector('[value="customerName"]').checked=false;
       form.querySelector('fieldset').hidden=form.elements.mode.value!=='custom';
       form.querySelectorAll('.ms-private').forEach(n=>n.hidden=form.elements.audience.value!=='internal');
     }
   }
-  const columns={balance:'الرصيد قبل وبعد',status:'حالة الطلب',dates:'التواريخ',shipment:'الشحن والبوليصة',products:'المنتجات والكميات',sale:'البيع والتوصيل',pending:'الربح المعلّق',customer:'الزبون والهاتف',capital:'رأس المال',note:'ملاحظات الدفعات'};
-  const privateKeys=['customer','capital','note'];
+  const columns={orderNo:'رقم الطلب',customerName:'اسم الزبون',balance:'الرصيد قبل وبعد',status:'حالة الطلب',dates:'التواريخ',shipment:'الشحن والبوليصة',products:'المنتجات والكميات',sale:'البيع والتوصيل',pending:'الربح المعلّق',phone:'هاتف الزبون',capital:'رأس المال',note:'ملاحظات الدفعات'};
+  const privateKeys=['phone','capital','note'];
   function exporter(s){
     s.body.innerHTML=`<form class="ms-form" id="ms-export"><h3>استخراج الكشف</h3>
       <p>${s.selected.size?s.selected.size+' طلبات محددة':tabs[s.tab]+' · '+s.report.rows.length+' نتيجة'} · ${esc(scope(s))}</p>
       ${select('audience','النسخة',{public:'للمسوّقة · دون بيانات داخلية',internal:'للإدارة فقط'},'public')}
       ${select('mode','المحتوى',{detail:'تفصيلي',summary:'ملخص',orders:'تفصيلي مع بيانات الطلبات',due:'الرصيد المستحق الآن فقط',custom:'اختيار الحقول'},'detail')}
-      <fieldset hidden><legend>حقول إضافية</legend>${Object.entries(columns).map(([k,l])=>`<label ${privateKeys.includes(k)?'class="ms-private" hidden':''}><input type="checkbox" name="col" value="${k}">${l}</label>`).join('')}</fieldset>
-      <p>نسخة المسوّقة تخفي رأس المال وبيانات الزبائن وملاحظات الدفعات. يظهر الرصيد المستحق على مستوى الحساب.</p>
+      <fieldset hidden><legend>حقول إضافية</legend>${Object.entries(columns).map(([k,l])=>`<label ${privateKeys.includes(k)?'class="ms-private" hidden':''}><input type="checkbox" name="col" value="${k}" ${k==='orderNo'?'checked':''}>${l}</label>`).join('')}</fieldset>
+      <p>يظهر اسم الزبون في نسخة المسوّقة فقط عند اختياره. يبقى الهاتف ورأس المال وملاحظات الدفعات للإدارة فقط. يظهر الرصيد المستحق على مستوى الحساب.</p>
       <div class="ms-actions"><button class="primary">معاينة الكشف</button>${btn('back','رجوع')}</div></form>`;
   }
   function preview(s,f,cols){
     const {book:b}=s, internal=f.audience==='internal',due=f.mode==='due';
     const a=L.report(b,s.f,s.tab,s.selected);
-    const fields=(f.mode==='custom'?cols:f.mode==='orders'?Object.keys(columns):['balance','status','pending','note']).filter(k=>internal||!privateKeys.includes(k));
+    const selected=f.mode==='custom'?cols:f.mode==='orders'?Object.keys(columns):['orderNo','balance','status','pending','note'];
+    // Customer names require an explicit selection in the shareable copy.
+    const fields=selected.filter(k=>internal||(!privateKeys.includes(k)&&(k!=='customerName'||f.mode==='custom')));
     const show=k=>fields.includes(k), rows=[];
     if(!due&&f.mode!=='summary')for(const r of a.rows.slice().reverse()){
       const o=r.o, details=[];
@@ -205,10 +208,13 @@ globalThis.MarketerStatement=(()=>{
         if(show('shipment'))details.push([o.governorate,o.carrier_id?carName(o.carrier_id):null,o.waybill].filter(Boolean).join(' · '));
         if(show('products'))details.push(products(r));
         if(show('sale'))details.push('البيع '+moneyText(o.items_total)+' · التوصيل '+moneyText(o.delivery_fee));
-        if(show('customer'))details.push([o.customer_name,o.customer_phone].join(' · '));
+        if(show('phone')&&o.customer_phone)details.push('هاتف الزبون · '+o.customer_phone);
         if(show('capital'))details.push('رأس المال '+moneyText(r.capital/100));
       }
-      rows.push({label:L.titles[r.kind]+' '+(o?'#'+o.order_no:r.p.id),amount:r.amount,when:stamp(r.at),details,
+      rows.push({label:L.titles[r.kind]+(r.p?' '+r.p.id:''),
+        orderNo:o&&show('orderNo')?String(o.order_no??''):undefined,
+        customerName:o&&show('customerName')?o.customer_name?.trim()||'—':undefined,
+        amount:r.amount,when:stamp(r.at),details,
         before:show('balance')?r.before:undefined,after:show('balance')?r.after:undefined});
     }
     const totals=[[status(b.balance),b.balance]];

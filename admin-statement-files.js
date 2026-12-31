@@ -14,11 +14,13 @@ globalThis.StatementFiles=(()=>{
     .ms-doc bdi{flex-shrink:0;font-size:16px}.ms-doc small{display:block;color:#465b5c}
     .ms-doc section:first-of-type{background:#edf6f2;font-weight:700;padding:10px}
     @page{size:A4;margin:13mm} @media print{body{margin:0}.ms-doc{font-size:12pt}.ms-doc section{print-color-adjust:exact}}`;
+  const rowLabel=r=>r.orderNo?r.label+' #'+r.orderNo:r.label;
+  const rowDetails=r=>r.customerName?['اسم الزبون · '+r.customerName,...r.details]:r.details;
   function html(f){
     return `<style>${style}</style><div class="ms-doc" dir="rtl"><header>${meta(f).map(l=>'<div>'+esc(l)+'</div>').join('')}</header>
       ${f.totals.map(([l,n])=>`<section class="line"><span>${esc(l)}</span>${sign(n)}</section>`).join('')}
-      ${f.rows.map(r=>`<section><div class="line"><b>${esc(r.label)}</b>${sign(r.amount)}</div><small>${esc(r.when)}</small>
-        ${r.details.map(d=>'<div>'+esc(d)+'</div>').join('')}</section>`).join('')}</div>`;
+      ${f.rows.map(r=>`<section><div class="line"><b>${esc(rowLabel(r))}</b>${sign(r.amount)}</div><small>${esc(r.when)}</small>
+        ${rowDetails(r).map(d=>'<div>'+esc(d)+'</div>').join('')}</section>`).join('')}</div>`;
   }
   const bytes=s=>new TextEncoder().encode(s);
   // Store the OOXML parts without compression. UTF-8 strings are always literal cells.
@@ -43,9 +45,10 @@ globalThis.StatementFiles=(()=>{
     return [...files,...directory,new Uint8Array([80,75,5,6,0,0,0,0,...count,...count,...le(size),...le(offset),0,0])];
   }
   function table(f){
+    const extra=[['orderNo','رقم الطلب'],['customerName','اسم الزبون']].filter(([key])=>f.rows.some(r=>r[key]!=null));
     return [...meta(f).map(v=>[v]),...f.totals.map(([k,n])=>[k,n/100]),[],
-      ['الحركة والمرجع','تاريخ الحركة','الأثر','قبل الحركة','بعد الحركة','التفاصيل'],
-      ...f.rows.map(r=>[r.label,r.when,r.amount/100,r.before==null?'':r.before/100,r.after==null?'':r.after/100,r.details.join(' · ')])];
+      ['الحركة والمرجع','تاريخ الحركة','الأثر','قبل الحركة','بعد الحركة','التفاصيل',...extra.map(([,title])=>title)],
+      ...f.rows.map(r=>[r.label,r.when,r.amount/100,r.before==null?'':r.before/100,r.after==null?'':r.after/100,r.details.join(' · '),...extra.map(([key])=>r[key]??'')])];
   }
   function excel(f){
     const base='http://schemas.openxmlformats.org/',sheetNS=base+'spreadsheetml/2006/main',relNS=base+'officeDocument/2006/relationships';
@@ -64,7 +67,7 @@ globalThis.StatementFiles=(()=>{
         <borders count="1"><border/></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>
         <cellXfs count="2"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/></cellXfs>
         <cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`,
-      'xl/worksheets/sheet1.xml':`<worksheet xmlns="${sheetNS}"><sheetViews><sheetView rightToLeft="1" workbookViewId="0"/></sheetViews><cols><col min="1" max="1" width="56" customWidth="1"/><col min="2" max="5" width="25" customWidth="1"/><col min="6" max="6" width="90" customWidth="1"/></cols><sheetData>${cells}</sheetData></worksheet>`
+      'xl/worksheets/sheet1.xml':`<worksheet xmlns="${sheetNS}"><sheetViews><sheetView rightToLeft="1" workbookViewId="0"/></sheetViews><cols><col min="1" max="1" width="56" customWidth="1"/><col min="2" max="5" width="25" customWidth="1"/><col min="6" max="6" width="90" customWidth="1"/><col min="7" max="8" width="32" customWidth="1"/></cols><sheetData>${cells}</sheetData></worksheet>`
     });
   }
   // Rasterize one mobile-width page at a time so Arabic glyph shaping is identical to the device.
@@ -122,8 +125,8 @@ globalThis.StatementFiles=(()=>{
     start();meta(f).forEach(line);y+=6;
     for(const [label,n] of f.totals)entry(label,n);
     for(const r of f.rows){
-      const long=r.label.length>30;
-      entry(long?r.label.split(' ')[0]+' للمسوّقة':r.label,r.amount,[r.when,...(long?[r.label]:[]),...r.details]);
+      const label=rowLabel(r),long=label.length>30;
+      entry(long?label.split(' ')[0]+' للمسوّقة':label,r.amount,[r.when,...(long?[label]:[]),...rowDetails(r)]);
     }
     finish();
     obj(1,'<< /Type /Catalog /Pages 2 0 R >>');
