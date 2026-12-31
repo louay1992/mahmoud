@@ -111,7 +111,12 @@ globalThis.MarketerLedger = (() => {
       counted.add(r.o.id);
       counts[r.o.status]=(counts[r.o.status]||0)+1;
     }
-    return {rows,opening,closing,periodNet:sum(period),net:sum(rows),earned:part('profit'),reversed:part('reversal'),
+    // A filtered selection must never be presented as the full account equation.
+    const complete=tab==='ledger'&&rows.length===period.length&&rows.every((row,i)=>row===period[i]);
+    const net=sum(rows),netProfit=part('profit')+part('reversal')+part('fee');
+    if(![opening,closing,net,netProfit].every(Number.isSafeInteger)||netProfit+part('payment')!==net||
+       (complete&&opening+net!==closing))throw Error('تعذّر مطابقة حركات الفترة');
+    return {rows,opening,closing,complete,netProfit,periodNet:sum(period),net,earned:part('profit'),reversed:part('reversal'),
       fees:part('fee'),paid:part('payment'),pending:sum(rows.filter(r=>r.kind==='pending'),'profit'),
       sales:sum(rows.filter(r=>r.kind==='profit').map(r=>({amount:cents(r.o.items_total)}))),counts};
   }

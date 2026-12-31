@@ -1,4 +1,4 @@
-/* Admin-only statement. The existing payment dialog is the only write path. */
+/* Admin-only statement. The payment dialog is the only financial write path. */
 globalThis.MarketerStatement=(()=>{
   const L=MarketerLedger;
   const tabs={ledger:'الحركات',orders:'الطلبات',payments:'الدفعات'};
@@ -92,10 +92,10 @@ globalThis.MarketerStatement=(()=>{
     return out+pair('ربح الطلب عند التسليم',amount(r.profit));
   }
   function card(s,r){
-    const info=r.kind==='pending'?'معلّق '+signed(r.profit):!r.posted?'لا أثر مالي':r.amount>0?'إضافة':r.amount<0?'خصم':'دون تغيير';
-    const title=r.p?'دفعة للمسوّقة':L.titles[r.kind]+' <bdi>#'+esc(r.o.order_no)+'</bdi>';
-    return `<article class="ms-row ${tone(r.amount)}">${s.picking?`<input type="checkbox" data-mark="${r.key}" aria-label="تحديد الطلب ${esc(r.o.order_no)}" ${s.selected.has(r.key)?'checked':''}>`:''}
-      <details><summary><span><b>${title}</b><small>${date(r.at)} ${s.book.issues.has(r.o?.id)?' · للمراجعة':''}</small></span>
+    const info=r.kind==='profit'?'ربح الطلب':r.kind==='pending'?'معلّق '+signed(r.profit):!r.posted?'لا أثر مالي':r.amount>0?'إضافة':r.amount<0?'خصم':'دون تغيير';
+    const title=r.p?'دفعة للمسوّقة':(r.kind==='profit'?'طلب':L.titles[r.kind])+' <bdi>#'+esc(r.o.order_no)+'</bdi>';
+    return `<article class="ms-row ${tone(r.amount)} ${r.p?'ms-payment':''}">${s.picking?`<input type="checkbox" data-mark="${r.key}" aria-label="تحديد الطلب ${esc(r.o.order_no)}" ${s.selected.has(r.key)?'checked':''}>`:''}
+      <details><summary><span><b>${title}</b>${r.o?.customer_name?`<small>${esc(r.o.customer_name)}</small>`: ''}<small>${date(r.at)} ${s.book.issues.has(r.o?.id)?' · للمراجعة':''}</small></span>
       <span class="ms-value">${r.posted?amount(r.amount):''}<small>${info}</small></span></summary>
       <div class="ms-info">${details(r)}</div></details>
       ${r.posted?`<div class="ms-after">الرصيد بعدها ${amount(r.after)}</div>`:''}</article>`;
@@ -129,10 +129,10 @@ globalThis.MarketerStatement=(()=>{
       <div class="ms-tabs">${Object.entries(tabs).map(([k,l])=>btn('tab',l,k,k===tab?'on':'')).join('')}</div>
       <div class="ms-tools">${btn('filters','الفلاتر'+(filtered?' •':''))}${btn('since','منذ آخر دفعة') }${tab==='orders'?btn('pick',s.picking?'إلغاء':'تحديد'):''}${filtered?btn('clear','مسح'):''}</div>
       ${count?btn('review','للمراجعة · '+count):''}
-      <p class="ms-scope">${esc(scope(s))}</p>
+      <p class="ms-scope">${esc(scope(s))} · من الأقدم إلى الأحدث</p>
       <details class="ms-sub"><summary>${a.rows.length} نتيجة · ${line} ${amount(a.net)}</summary>
       ${pair('مبيعات التسليم قبل الراجع',money(a.sales/100))}${pair('الأرباح',amount(a.earned))}${pair('عكس الأرباح',amount(a.reversed))}${pair('أجور الراجع',amount(a.fees))}${pair('الدفعات',amount(a.paid))}${tab==='orders'?pair('المعلّق ضمن النتائج',money(a.pending/100)):''}<p>${stats}</p></details>
-      <div class="ms-items">${a.rows.slice().reverse().slice(0,s.limit).map(r=>card(s,r)).join('')||'<p class="ms-empty">لا توجد نتائج مطابقة</p>'}</div>
+      <div class="ms-items">${a.rows.slice(0,s.limit).map(r=>card(s,r)).join('')||'<p class="ms-empty">لا توجد نتائج مطابقة</p>'}</div>
       ${a.rows.length>s.limit?btn('more','عرض المزيد','','wide'):''}
       <div class="ms-actions">${btn('export',s.selected.size?'استخراج المحدد ('+s.selected.size+')':'استخراج الكشف','','primary')}${btn('pay','تسديد دفعة')}</div>`;
   }
@@ -165,6 +165,7 @@ globalThis.MarketerStatement=(()=>{
   }
   function change(s,el){
     const form=el.form;
+    if(el.name==='logoFile')return selectLogo(s,el);
     if(el.dataset.mark){
       if(el.checked)s.selected.add(el.dataset.mark);else s.selected.delete(el.dataset.mark);
       s.body.querySelector('[data-ms="export"]').textContent=s.selected.size?'استخراج المحدد ('+s.selected.size+')':'استخراج الكشف';
@@ -174,48 +175,112 @@ globalThis.MarketerStatement=(()=>{
       if(el.value==='since')form.elements.date.value='movement';
     }else if(['from','to'].includes(el.name))form.elements.period.value='custom';
     else if(form?.id==='ms-export'){
+      if(el.name==='audience'&&el.value==='public')form.querySelector('[value="customerName"]').checked=false;
+      form.querySelector('.ms-logo-controls').hidden=form.elements.audience.value!=='public'||['summary','due'].includes(form.elements.mode.value);
       form.querySelector('fieldset').hidden=form.elements.mode.value!=='custom';
       form.querySelectorAll('.ms-private').forEach(n=>n.hidden=form.elements.audience.value!=='internal');
     }
   }
-  const columns={balance:'الرصيد قبل وبعد',status:'حالة الطلب',dates:'التواريخ',shipment:'الشحن والبوليصة',products:'المنتجات والكميات',sale:'البيع والتوصيل',pending:'الربح المعلّق',customer:'الزبون والهاتف',capital:'رأس المال',note:'ملاحظات الدفعات'};
-  const privateKeys=['customer','capital','note'];
+  const columns={orderNo:'رقم الطلب',customerName:'اسم الزبون',balance:'الرصيد قبل وبعد',status:'حالة الطلب',dates:'التواريخ',shipment:'الشحن والبوليصة',products:'المنتجات والكميات',sale:'البيع والتوصيل',pending:'الربح المعلّق',phone:'هاتف الزبون',capital:'رأس المال',note:'ملاحظات الدفعات'};
+  const privateKeys=['phone','capital','note'];
+  function displayLogo(s){
+    const image=s.body.querySelector('.ms-logo-controls img');
+    image.hidden=!s.logo;
+    if(s.logo)image.src=s.logo;else image.removeAttribute('src');
+    const save=s.body.querySelector('[data-ms="logo-save"]');
+    if(save)save.textContent=s.logo?'حفظ الشعار لكل الكشوف':'إزالة الشعار المحفوظ';
+  }
+  async function selectLogo(s,input){
+    const file=input.files[0];
+    if(!file)return;
+    const controls=input.form.querySelectorAll('button,input[type=file]');
+    controls.forEach(el=>el.disabled=true);
+    try{
+      if(!/^image\/(png|jpeg|webp)$/.test(file.type)||file.size>5*1024*1024)throw Error();
+      const img=await createImageBitmap(file);
+      try{
+        if(active!==s||!input.isConnected)return;
+        const c=document.createElement('canvas'),factor=Math.min(280/img.width,120/img.height,1);
+        c.width=Math.max(1,Math.round(img.width*factor));c.height=Math.max(1,Math.round(img.height*factor));
+        c.getContext('2d').drawImage(img,0,0,c.width,c.height);
+        const logo=c.toDataURL('image/png');
+        if(!StatementFiles.validLogo(logo))throw Error();
+        s.logo=logo;displayLogo(s);
+      }finally{img.close();}
+    }catch{
+      input.value='';toast('اختاري صورة PNG أو JPG أو WebP بحجم حتى 5 ميغابايت','err');
+    }finally{controls.forEach(el=>el.disabled=false);}
+  }
   function exporter(s){
     s.body.innerHTML=`<form class="ms-form" id="ms-export"><h3>استخراج الكشف</h3>
       <p>${s.selected.size?s.selected.size+' طلبات محددة':tabs[s.tab]+' · '+s.report.rows.length+' نتيجة'} · ${esc(scope(s))}</p>
       ${select('audience','النسخة',{public:'للمسوّقة · دون بيانات داخلية',internal:'للإدارة فقط'},'public')}
-      ${select('mode','المحتوى',{detail:'تفصيلي',summary:'ملخص',orders:'تفصيلي مع بيانات الطلبات',due:'الرصيد المستحق الآن فقط',custom:'اختيار الحقول'},'detail')}
-      <fieldset hidden><legend>حقول إضافية</legend>${Object.entries(columns).map(([k,l])=>`<label ${privateKeys.includes(k)?'class="ms-private" hidden':''}><input type="checkbox" name="col" value="${k}">${l}</label>`).join('')}</fieldset>
-      <p>نسخة المسوّقة تخفي رأس المال وبيانات الزبائن وملاحظات الدفعات. يظهر الرصيد المستحق على مستوى الحساب.</p>
+      ${select('mode','المحتوى',{detail:'كشف مبسّط',summary:'ملخص',orders:'تفصيلي مع بيانات الطلبات',due:'الرصيد المستحق الآن فقط',custom:'اختيار الحقول'},'detail')}
+      <fieldset hidden><legend>حقول إضافية</legend>${Object.entries(columns).map(([k,l])=>`<label ${privateKeys.includes(k)?'class="ms-private" hidden':''}><input type="checkbox" name="col" value="${k}" ${k==='orderNo'?'checked':''}>${l}</label>`).join('')}</fieldset>
+      <details class="ms-logo-controls"><summary>شعار الشركة · اختياري</summary>
+        <img alt="شعار الشركة" hidden width="94" height="44" style="object-fit:contain">
+        ${pushClient.native?.embedded?'<p>يمكنكِ ضبط الشعار من شاشة استخراج الكشف في متصفح الويب.</p>':
+          `<label>اختيار صورة للشعار<input type="file" name="logoFile" accept="image/png,image/jpeg,image/webp"></label>
+          ${btn('logo-clear','بدون شعار')}${btn('logo-save','حفظ الشعار لكل الكشوف')}
+          <p>يُستخدم الاختيار لهذا الكشف فقط حتى حفظه لجميع المسوّقات.</p>`}
+      </details>
+      <p>يشمل الكشف المبسّط رقم الطلب واسم الزبون وربح الطلب. لإخفاء الاسم استخدم «اختيار الحقول». يبقى الهاتف ورأس المال وملاحظات الدفعات للإدارة فقط. يظهر الرصيد المستحق على مستوى الحساب.</p>
       <div class="ms-actions"><button class="primary">معاينة الكشف</button>${btn('back','رجوع')}</div></form>`;
+    s.logo=StatementFiles.validLogo(D.settings.statement_logo)?D.settings.statement_logo:'';
+    displayLogo(s);
   }
   function preview(s,f,cols){
     const {book:b}=s, internal=f.audience==='internal',due=f.mode==='due';
     const a=L.report(b,s.f,s.tab,s.selected);
-    const fields=(f.mode==='custom'?cols:f.mode==='orders'?Object.keys(columns):['balance','status','pending','note']).filter(k=>internal||!privateKeys.includes(k));
+    const simple=!internal&&!due&&f.mode!=='summary';
+    const selected=f.mode==='custom'?cols:f.mode==='orders'?Object.keys(columns):
+      simple?['orderNo','customerName','balance','pending']:['orderNo','customerName','balance','status','pending','note'];
+    const fields=selected.filter(k=>internal||!privateKeys.includes(k));
     const show=k=>fields.includes(k), rows=[];
-    if(!due&&f.mode!=='summary')for(const r of a.rows.slice().reverse()){
+    if(!due&&f.mode!=='summary')for(const r of a.rows){
       const o=r.o, details=[];
-      if(show('balance')&&r.posted)details.push('قبلها '+'\u2066'+signed(r.before)+'\u2069   /   بعدها \u2066'+signed(r.after)+'\u2069');
+      if(!simple&&show('balance')&&r.posted)details.push('قبلها '+'\u2066'+signed(r.before)+'\u2069   /   بعدها \u2066'+signed(r.after)+'\u2069');
       if(show('note')&&r.p?.note)details.push('ملاحظة · '+r.p.note);
       if(o){
+        if(r.kind==='reversal')details.push('أُضيف الربح في '+date(r.delivered));
+        if(r.kind==='fee')details.push('عاد الطلب دون تسليم · أجرة الإرجاع على المسوّقة');
+        if(r.kind==='profit'&&r.amount<0)details.push('خسارة في بيع الطلب');
         if(show('status'))details.push('الحالة الحالية · '+ST[o.status]);
         if(show('pending')&&r.kind==='pending')details.push('معلّق خارج الرصيد '+signed(r.profit));
         if(show('dates'))details.push('الإنشاء '+date(r.created)+(r.delivered?' · التسليم '+date(r.delivered):''));
         if(show('shipment'))details.push([o.governorate,o.carrier_id?carName(o.carrier_id):null,o.waybill].filter(Boolean).join(' · '));
         if(show('products'))details.push(products(r));
         if(show('sale'))details.push('البيع '+moneyText(o.items_total)+' · التوصيل '+moneyText(o.delivery_fee));
-        if(show('customer'))details.push([o.customer_name,o.customer_phone].join(' · '));
+        if(show('phone')&&o.customer_phone)details.push('هاتف الزبون · '+o.customer_phone);
         if(show('capital'))details.push('رأس المال '+moneyText(r.capital/100));
       }
-      rows.push({label:L.titles[r.kind]+' '+(o?'#'+o.order_no:r.p.id),amount:r.amount,when:stamp(r.at),details,
-        before:show('balance')?r.before:undefined,after:show('balance')?r.after:undefined});
+      rows.push({kind:r.kind,paymentRef:r.p?.id,label:L.titles[r.kind]+(r.p?' '+r.p.id:''),
+        orderProfit:o?(r.kind==='profit'?r.profit:r.kind==='reversal'?r.amount:0):undefined,
+        orderNo:o&&show('orderNo')?String(o.order_no??''):undefined,
+        customerName:o&&show('customerName')?o.customer_name?.trim()||'—':undefined,
+        amount:r.amount,when:stamp(r.at),details,
+        before:show('balance')&&(!simple||f.mode!=='detail')?r.before:undefined,after:show('balance')?r.after:undefined});
     }
     const totals=[[status(b.balance),b.balance]];
-    if(!due)totals.push(['رصيد بداية الفترة',a.opening],['رصيد نهاية الفترة',a.closing],['مبيعات التسليم قبل الراجع',a.sales],['أرباح التسليم قبل الراجع',a.earned],['عكس الأرباح',a.reversed],['أجور الراجع',a.fees],['الدفعات',a.paid],['المعلّق الحالي لكامل الحساب',b.pending],[s.tab==='orders'?'أثر آخر حركة للطلبات':'صافي النتائج',a.net]);
+    if(simple){
+      const partial=!a.complete;
+      totals[0][0]=b.balance<0?'المبلغ المطلوب منكِ':b.balance>0?'المبلغ المستحق لكِ':'الحساب متوازن';
+      if(!partial&&a.opening)totals.push(['رصيد بداية الفترة',a.opening]);
+      if(a.reversed||a.fees||a.paid||partial||a.opening){
+        for(const [label,value] of [['أرباح الطلبات',a.earned],['أرباح أُلغيت بعد الإرجاع',a.reversed],['أجور المرتجعات',a.fees],['دفعات استلمتِها',a.paid]]){
+          if(value)totals.push([label,value]);
+        }
+      }
+      if(partial)totals.push([s.tab==='orders'?'صافي آخر حركة لكل طلب معروض':'صافي الحركات المعروضة',a.net]);
+      if(!partial&&s.f.to&&a.closing!==b.balance)totals.push(['رصيد نهاية الفترة',a.closing]);
+      if(b.pending&&show('pending'))totals.push(['أرباح معلّقة خارج رصيد الحساب',b.pending]);
+    }else if(!due)totals.push(['رصيد بداية الفترة',a.opening],['رصيد نهاية الفترة',a.closing],['مبيعات التسليم قبل الراجع',a.sales],['أرباح التسليم قبل الراجع',a.earned],['عكس الأرباح',a.reversed],['أجور الراجع',a.fees],['الدفعات',a.paid],['المعلّق الحالي لكامل الحساب',b.pending],[s.tab==='orders'?'أثر آخر حركة للطلبات':'صافي النتائج',a.net]);
     const ref='MS-'+Date.now().toString(36).toUpperCase()+'-'+crypto.getRandomValues(new Uint32Array(1))[0].toString(36).toUpperCase();
-    s.file={ref,internal,rows,totals,currency:CUR,title:D.settings.business_name||'كشف الحساب',name:s.person.name,
-      scope:due?'الرصيد الحالي لكامل الحساب':tabs[s.tab]+' · '+scope(s)+' · '+a.rows.length+(s.selected.size?' محددة':' نتيجة'),
+    const statement=simple?{complete:a.complete,opening:a.opening,closing:a.closing,netProfit:a.netProfit,
+      earned:a.earned,reversed:a.reversed,fees:a.fees,paid:a.paid,net:a.net,account:b.balance,
+      pending:show('pending')?b.pending:0,showBalance:show('balance'),orders:s.tab==='orders'}:undefined;
+    s.file={ref,internal,simple,statement,logo:simple?s.logo:undefined,rows,totals,currency:CUR,title:D.settings.business_name||'كشف الحساب',name:s.person.name,
+      scope:due?'الرصيد الحالي لكامل الحساب':simple?scope(s)+' · '+(s.selected.size?'طلبات محددة':tabs[s.tab])+' ('+a.rows.length+')':tabs[s.tab]+' · '+scope(s)+' · '+a.rows.length+(s.selected.size?' محددة':' نتيجة'),
       asOf:stamp(s.asOf),issued:stamp(Date.now())};
     showProof(s);
   }
@@ -270,6 +335,19 @@ globalThis.MarketerStatement=(()=>{
       const current=D.mbal.find(a=>a.marketer_id===s.id);
       if(!current||L.cents(current.balance)!==s.book.balance)return toast('تغيّر الحساب. حدّث بيانات الإدارة قبل التسديد.','err');
       closeStatus();return payMarketer(s.id);
+    }
+    if(key==='logo-clear'){
+      s.logo='';s.body.querySelector('[name="logoFile"]').value='';return displayLogo(s);
+    }
+    if(key==='logo-save'){
+      const value=s.logo;
+      if(offline.readonly||!navigator.onLine)return toast('حفظ شعار الشركة يتطلب اتصالاً بالإنترنت','err');
+      if(!confirm(value?'اعتماد هذا الشعار لكشوف جميع المسوّقات؟':'إزالة الشعار من الكشوف الجديدة لجميع المسوّقات؟'))return;
+      const {error}=await sb.from('settings').upsert({key:'statement_logo',value});
+      if(s.user!==ME||authGate.blocked)return;
+      if(error)return toast('تعذّر حفظ شعار الشركة','err');
+      D.settings.statement_logo=value;
+      return toast(value?'تم حفظ الشعار':'تمت إزالة الشعار');
     }
     if(key==='archive')return history(s);
     if(key==='saved'){s.file=s.archive[Number(v)];return showProof(s);}

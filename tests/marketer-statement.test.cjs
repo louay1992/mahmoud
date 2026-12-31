@@ -47,3 +47,18 @@ test('never publishes a missing, duplicated or unreconciled ledger',()=>{
     const args=ledger();change(args);assert.throws(()=>project(...args));
   }
 });
+test('full periods reconcile with opening balances and exclude pending profit and other periods',()=>{
+  const book=project(...ledger());
+  const partial=report(book,{from:'2026-04-01',to:'2026-04-03'});
+  assert.deepEqual([partial.complete,partial.opening,partial.netProfit,partial.paid,partial.closing],[true,515,290,-300,505]);
+  for(const f of [{},{period:'since'},{from:'2026-04-04'},{to:'2026-03-15'}]){
+    const a=report(book,f);
+    assert.ok(a.complete);
+    assert.equal(a.opening+a.netProfit+a.paid,a.closing);
+    for(const r of a.rows)assert.equal(r.before+r.amount,r.after);
+  }
+  assert.equal(report(book,{}).closing,-10);
+  assert.equal(report(book,{kind:'returns'}).complete,false);
+  assert.equal(report(book,{},'payments').complete,false);
+  assert.equal(report(book,{},'orders').complete,false);
+});
