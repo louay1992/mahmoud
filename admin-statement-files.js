@@ -16,93 +16,190 @@ globalThis.StatementFiles=(()=>{
     @page{size:A4;margin:13mm} @media print{body{margin:0}.ms-doc{font-size:12pt}.ms-doc section{print-color-adjust:exact}}`;
   const rowLabel=r=>r.orderNo?r.label+' #'+r.orderNo:r.label;
   const rowDetails=r=>r.customerName?['اسم الزبون · '+r.customerName,...r.details]:r.details;
-  // Older archived documents keep their original layout and selected fields.
-  const activity={profit:'ربح الطلب',payment:'دفعة استلمتِها',reversal:'إلغاء ربح الطلب',fee:'أجرة إرجاع',pending:'بانتظار التسليم',cancelled:'طلب ملغى',returned:'مرتجع دون خصم'};
+  const validLogo=v=>typeof v==='string'&&v.length<=200000&&/^data:image\/png;base64,iVBORw0KGgo[A-Za-z0-9+/]+=*$/.test(v);
+  const ink='#163e39',muted='#4b6761',blue='#225da3',green='#00764f',red='#ac4133';
+  const shade=r=>r.kind==='payment'?blue:r.amount<0?red:r.amount>0?green:muted;
+  const activity={profit:'ربح الطلب',payment:'دفعة استلمتِها',reversal:'إلغاء ربح الطلب بعد الإرجاع',fee:'أجرة إرجاع',pending:'بانتظار التسليم',cancelled:'طلب ملغى',returned:'مرتجع دون خصم'};
   const balance=n=>(n<0?'−':'')+num(n);
-  const movementDetails=r=>[
-    ...(r.kind==='payment'?[r.label]:[]),
-    ...(['fee','returned','cancelled'].includes(r.kind)?['ربح الطلب · 0']:[]),
-    ...(r.before!=null?['الرصيد قبل الحركة · '+balance(r.before)]:[]),...r.details
+  const labelFor=r=>r.kind==='profit'&&r.amount<0?'خسارة الطلب':activity[r.kind];
+  const caption=r=>r.kind==='payment'?'مرجع الدفعة '+r.paymentRef:
+    [r.customerName,...(['reversal','fee'].includes(r.kind)?r.details.slice(0,1):[])].filter(Boolean).join(' · ');
+  const extras=r=>[
+    ...(r.before!=null?['الرصيد قبل الحركة · '+balance(r.before)]:[]),
+    ...r.details.slice(['reversal','fee'].includes(r.kind)?1:0)
   ];
-  const sheetStyle=`
-    .ms-doc.ms-simple{color:#173d39;line-height:1.5;font-family:Tahoma,Arial,sans-serif}
-    .ms-simple .ms-brand,.ms-simple .ms-head,.ms-simple .ms-figure,.ms-simple .ms-caption,.ms-simple .ms-foot{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
-    .ms-simple .ms-brand{font-weight:bold;font-size:15px;color:#106057;margin-bottom:12px}
-    .ms-simple .ms-head{padding:16px;border-radius:12px;background:#085b53;color:white;break-inside:avoid}
-    .ms-simple .ms-head strong{font-size:21px;display:block}
-    .ms-simple .ms-head bdi{font-size:24px;font-weight:bold}
-    .ms-simple .ms-head span{font-size:13px;color:#e2f6ed}
-    .ms-simple .ms-figure{border-bottom:1px solid #dbe8e4;padding:6px 0;break-inside:avoid}
-    .ms-simple .ms-caption{padding:18px 0 9px;color:#315651;break-after:avoid}
-    .ms-simple .ms-entry,.ms-simple .ms-labels{display:grid;grid-template-columns:minmax(0,1.65fr) minmax(0,1fr) minmax(0,1fr);gap:6px 12px;align-items:center}
-    .ms-simple .ms-labels{background:#e7f3ef;font-weight:bold;padding:9px 10px;color:#19574e;break-after:avoid}
-    .ms-simple .ms-entry,.ms-simple .ms-entry:first-of-type{padding:12px 10px;background:white;font-weight:400;border:0;border-bottom:1px solid #cfdfdb}
-    .ms-simple .ms-entry:nth-of-type(even){background:#f6faf9}
-    .ms-simple .ms-person{font-weight:bold;font-size:16px}
-    .ms-simple .ms-person bdi{font-size:14px;color:#146a60;white-space:nowrap}
-    .ms-simple .ms-person small,.ms-simple .ms-effect small,.ms-simple .ms-running small{font-size:12px;font-weight:400;margin-top:2px}
-    .ms-simple .ms-running,.ms-simple .ms-effect,.ms-simple .ms-labels span:not(:first-child){text-align:left}
-    .ms-simple .ms-running bdi{font-weight:bold}
-    .ms-simple .ms-running small{display:none}
-    .ms-simple .ms-extras{grid-column:1/-1;color:#48615e;font-size:13px}
-    .ms-simple .ms-foot{padding:14px 0 0;color:#4a6561;font-size:12px;break-inside:avoid}
-    .ms-simple .ms-foot bdi{font-size:inherit}
-    .ms-simple.ms-no-after .ms-labels,.ms-simple.ms-no-after .ms-entry{grid-template-columns:1.65fr 1fr}
-    .ms-simple .ms-order-col{display:none}
-    @media screen and (max-width:760px){
-      .ms-simple .ms-head{padding:12px}
-      .ms-simple .ms-head>div{width:100%}
-      .ms-simple .ms-labels{display:none}
-      .ms-simple .ms-entry,.ms-simple .ms-entry:first-of-type,.ms-simple.ms-no-after .ms-entry{grid-template-columns:1fr auto;padding:12px 6px}
-      .ms-simple .ms-running{grid-column:1/-1;display:flex;align-items:center;justify-content:space-between}
-      .ms-simple .ms-running small{display:block}
-      .ms-simple .ms-running bdi{font-size:14px}
+  function summary(f){
+    const a=f.statement,end=a.complete?a.closing:a.account;
+    const title=a.complete?(end<0?'المبلغ المطلوب منكِ':end===0?'الحساب متوازن':'المبلغ المتبقّي لكِ'):'رصيد كامل الحساب الآن';
+    const figures=a.complete?
+      [['رصيد سابق',a.opening,ink],['صافي أرباحكِ',a.netProfit,a.netProfit<0?red:green],['دفعات استلمتِها',-a.paid,blue],['رصيد آخر الفترة',end,ink]]:
+      [['صافي حركات الطلبات',a.netProfit,ink],['دفعات معروضة',-a.paid,blue],['صافي النتائج',a.net,ink]];
+    const note=[];
+    if(!a.complete)note.push(a.orders?'النتائج تخصّ آخر حركة لكل طلب معروض.':'النتائج المحددة لا تشمل بالضرورة كل حركات الحساب.');
+    if(a.reversed||a.fees){
+      const lines=['أرباح الطلبات '+balance(a.earned)];
+      if(a.reversed)lines.push((a.reversed<0?'أرباح أُلغيت بعد الإرجاع ':'خسارة أُلغيت بعد الإرجاع ')+num(a.reversed));
+      if(a.fees)lines.push('أجور إرجاع خُصمت '+num(a.fees));
+      note.push(lines.join('  ·  '));
     }
-    @media print, screen and (min-width:761px){
-      .ms-simple.ms-orders .ms-entry,.ms-simple.ms-orders .ms-labels{grid-template-columns:1.7fr .8fr 1fr 1.2fr}
-      .ms-simple.ms-orders.ms-no-after .ms-entry,.ms-simple.ms-orders.ms-no-after .ms-labels{grid-template-columns:1.7fr .8fr 1fr}
-      .ms-simple .ms-order-col{display:block;text-align:left}
-      .ms-simple .ms-person bdi,.ms-simple.ms-profits .ms-effect small{display:none}
-    }
-    @media print{.ms-simple,.ms-simple *{print-color-adjust:exact;-webkit-print-color-adjust:exact}
-      .ms-simple .ms-entry,.ms-simple .ms-entry:first-of-type{padding:17px 12px}
-      .ms-simple .ms-person,.ms-simple .ms-entry bdi,.ms-simple .ms-brand{font-size:15pt}
-      .ms-simple .ms-person small,.ms-simple .ms-caption small,.ms-simple .ms-brand small,.ms-simple .ms-head span{font-size:11pt}
-      .ms-simple .ms-brand{margin-bottom:18px}
-      .ms-simple .ms-labels{padding:13px 12px}
-      .ms-simple .ms-caption{padding:24px 0 14px}
-      .ms-simple .ms-foot{font-size:10pt;padding-top:20px}
-      .ms-simple .ms-head{padding:24px}.ms-simple .ms-head strong{font-size:20pt}.ms-simple .ms-head bdi{font-size:23pt}
-    }`;
+    if(a.pending)note.push('أرباح معلّقة خارج رصيد الحساب '+balance(a.pending));
+    if(a.complete&&end!==a.account)note.push('رصيد الحساب الآن '+balance(a.account)+' '+f.currency);
+    const final=a.complete?'رصيدكِ في نهاية الفترة':a.orders?'صافي آخر حركة لكل طلب معروض':'صافي الحركات المعروضة';
+    return {title,end,figures,note,final,value:a.complete?end:a.net};
+  }
   function simpleHtml(f){
-    const [[title,total],...summary]=f.totals;
-    const after=f.rows.some(r=>r.after!=null);
-    const orders=f.rows.some(r=>r.orderNo);
-    const named=f.rows.every(r=>r.customerName);
-    const onlyProfit=f.rows.every(r=>r.kind==='profit');
-    return `<style>${style}${sheetStyle}</style><div class="ms-doc ms-simple ${orders?'ms-orders':''} ${onlyProfit?'ms-profits':''} ${after?'':'ms-no-after'}" dir="rtl">
-      <div class="ms-brand">${esc(f.title)}<small>كشف حساب المسوّقة</small></div>
-      <div class="ms-head"><div><span>المسوّقة</span><strong>${esc(f.name)}</strong></div>
-        <div><span>${esc(title)} · كامل الحساب</span><strong><bdi dir="ltr">${num(total)}</bdi> ${esc(f.currency)}</strong></div></div>
-      ${summary.map(([l,n])=>`<div class="ms-figure">${esc(l)}${sign(n)}</div>`).join('')}
+    const a=f.statement,{title,end,figures,note,final,value}=summary(f);
+    const operators=a.complete?['','+ ','− ','= ']:['','− ','= '];
+    const amount=n=>`<bdi dir="ltr">${balance(n)}</bdi>`;
+    return `<div class="ms-doc ms-simple" dir="rtl">
+      <div class="ms-brand">${validLogo(f.logo)?`<img src="${f.logo}" alt="شعار الشركة">`:''}${esc(f.title)}</div>
+      <div class="ms-head"><div>كشف حساب المسوّقة<strong>${esc(f.name)}</strong></div>
+        <div>${esc(title)}<strong>${amount(a.complete?Math.abs(end):end)} ${esc(f.currency)}</strong></div></div>
+      <div class="ms-equation">${figures.map(([l,n,c],i)=>`<div><span>${operators[i]}${esc(l)}</span><strong style="color:${c}">${amount(n)}</strong></div>`).join('')}</div>
+      ${note.map(t=>`<p class="ms-note">${esc(t)}</p>`).join('')}
       <div class="ms-caption"><b>${esc(f.scope)}</b><small>من الأقدم إلى الأحدث · ${esc(f.currency)}</small></div>
-      ${f.rows.length?`<div class="ms-labels"><span>${named?'الزبون وتاريخ الحركة':'تفاصيل الحركة'}</span>${orders?'<span class="ms-order-col">رقم الطلب</span>':''}<span>${onlyProfit?'ربح الطلب':'التغيّر في الرصيد'}</span>${after?'<span>الرصيد بعد الحركة</span>':''}</div>`:'<p>لا توجد حركات مطابقة</p>'}
-      ${f.rows.map(r=>{
-        const extra=movementDetails(r);
-        return `<section class="ms-entry">
-          <div class="ms-person">${esc(r.customerName||(r.kind==='payment'?'دفعة على الحساب':r.orderNo?'طلب':activity[r.kind]))} ${r.orderNo?`<bdi dir="ltr">#${esc(r.orderNo)}</bdi>`:''}
-            <small dir="ltr" style="text-align:right">${esc(r.when)}</small></div>
-          ${orders?`<bdi class="ms-order-col" dir="ltr">${r.orderNo?'#'+esc(r.orderNo):'—'}</bdi>`:''}
-          <div class="ms-effect">${sign(r.amount)}<small>${esc(activity[r.kind])}</small></div>
-          ${after?`<div class="ms-running"><small>الرصيد بعد الحركة</small><bdi dir="ltr">${r.after==null?'—':balance(r.after)}</bdi></div>`:''}
-          ${extra.length?`<div class="ms-extras">${extra.map(esc).join('<br>')}</div>`:''}
-        </section>`;
-      }).join('')}
-      <div class="ms-foot"><span>بيانات الحساب بتاريخ <bdi dir="ltr">${esc(f.asOf)}</bdi></span><bdi dir="ltr">${esc(f.ref)}</bdi></div>
-    </div>`;
+      ${f.rows.map(r=>`<section class="ms-entry" style="--accent:${shade(r)}">
+        <div class="ms-person">${esc(labelFor(r))} ${r.orderNo?`<bdi dir="ltr">#${esc(r.orderNo)}</bdi>`:''}
+          <small>${esc(caption(r))}</small><small><bdo dir="ltr">${esc(r.when)}</bdo></small></div>
+        <div class="ms-effect"><bdi dir="ltr">${signed(r.amount)}</bdi></div>
+        ${extras(r).map(t=>`<small class="ms-extras">${esc(t)}</small>`).join('')}
+        ${r.after==null?'':`<div class="ms-running">رصيد الحساب بعدها ${amount(r.after)}</div>`}</section>`).join('')||'<p>لا توجد حركات مطابقة</p>'}
+      <div class="ms-closing">${esc(final)} ${amount(value)} ${esc(f.currency)}</div>
+      <div class="ms-foot">${esc(f.asOf)} · <bdi dir="ltr">${esc(f.ref)}</bdi></div></div>`;
+  }
+  // Print and the shareable PDF consume the same measured A4 pages.
+  function pages(f){
+    const a=f.statement,{title,end,figures,note,final,value}=summary(f);
+    const measure=document.createElement('canvas').getContext('2d');
+    const clean=t=>String(t).replace(/[\x00-\x1f\ufffe\uffff]/g,' ');
+    function width(s,size,bold){
+      measure.font=(bold?'bold ':'')+size+'px Arial,sans-serif';
+      return measure.measureText(s).width;
+    }
+    function wrap(t,max,size=14){
+      const lines=[];
+      let line='';
+      for(const word of clean(t).split(/\s+/)){
+        if(line&&width(line+' '+word,size)>max){lines.push(line);line='';}
+        if(width(word,size)>max){
+          for(const ch of word){
+            if(width(line+ch,size)>max){lines.push(line);line='';}
+            line+=ch;
+          }
+        }else line+=(line?' ':'')+word;
+      }
+      if(line)lines.push(line);
+      return lines;
+    }
+    const scopeLines=wrap(f.scope,665);
+    // Keep the complete filter description even for unusually long product names.
+    if(scopeLines.length>10)scopeLines.splice(9,Infinity,scopeLines.slice(9).join(' '));
+    const notes=note.flatMap(t=>wrap(t,665));
+    const firstHead=330+scopeLines.length*20+notes.length*22;
+    const hasBalance=a.showBalance&&f.rows.some(r=>r.after!=null);
+    const list=[];
+    let carry=a.complete?a.opening:0;
+    function next(){
+      const page={start:carry,items:[],y:list.length?183:firstHead};
+      list.push(page);return page;
+    }
+    let page=next();
+    for(const row of f.rows){
+      const details=wrap(caption(row),hasBalance?266:402);
+      const lines=extras(row).flatMap(t=>wrap(t,655));
+      const fullHeight=45+20*Math.max(1,details.length+lines.length);
+      if(page.items.length&&page.y+fullHeight>983)page=next();
+      let continuation=false;
+      do{
+        const cap=Math.floor((983-page.y-45)/20);
+        if(cap<1){page=next();continue;}
+        const part=details.splice(0,cap),other=lines.splice(0,cap-part.length);
+        const h=45+Math.max(1,part.length+other.length)*20;
+        page.items.push({row,part,other,y:page.y,h,continuation});
+        if(!continuation){
+          carry+=row.amount;
+          if(a.complete&&row.after!=null&&row.after!==carry)throw Error('الرصيد بعد الحركة غير مطابق');
+        }
+        page.y+=h;continuation=true;
+      }while(details.length||lines.length);
+    }
+    if(carry!==value)throw Error('رصيد الترحيل غير مطابق');
+    return list.map((p,i)=>{
+      let out='<svg xmlns="http://www.w3.org/2000/svg" width="1588" height="2246" viewBox="0 0 794 1123" font-family="Arial,sans-serif">';
+      const rect=(x,y,w,h,fill,r=0)=>{out+=`<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${r}" fill="${fill}"/>`;};
+      function text(str,x,y,max,size=14,fill=ink,bold=false,align='right',ltr=false){
+        const s=clean(str),dir=ltr?'ltr':'rtl';
+        const anchor=align==='middle'?'middle':(align==='left')===ltr?'start':'end';
+        const fit=width(s,size,bold)>max?` textLength="${max}" lengthAdjust="spacingAndGlyphs"`:'';
+        out+=`<text x="${x}" y="${y}" direction="${dir}" unicode-bidi="embed" text-anchor="${anchor}" font-size="${size}" font-weight="${bold?700:400}" fill="${fill}"${fit}>${esc(s)}</text>`;
+      }
+      const number=(s,x,y,w,size,c)=>text(s,x,y,w,size,c,true,'left',true);
+      rect(0,0,794,1123,'#fff');
+      const logo=validLogo(f.logo);
+      if(logo)out+=`<image href="${f.logo}" x="650" y="18" width="97" height="42" preserveAspectRatio="xMaxYMid meet"/>`;
+      text(f.title,logo?640:748,47,logo?326:424,17,ink,true);
+      text('كشف حساب المسوّقة · '+f.currency,46,47,255,15,muted,true,'left');
+      if(!i){
+        rect(45,68,704,107,'#074f49',15);
+        text('المسوّقة',726,97,300,15,'#d7eee7');
+        text(f.name,726,144,340,26,'white',true);
+        text(title,68,97,300,15,'#d7eee7',false,'left');
+        number((a.complete?num(end):balance(end))+' '+f.currency,68,146,293,33,'white');
+        const step=704/figures.length;
+        figures.forEach(([label,n,c],j)=>{
+          const x=749-(j+.5)*step;
+          if(j)text(j===figures.length-1?'=':j===figures.length-2?'−':'+',x+step/2,219,18,21,muted,false,'middle',true);
+          text(label,x,204,step-20,15,ink,false,'middle');
+          text(balance(n),x,233,step-24,21,c,true,'middle',true);
+        });
+        if(notes.length)rect(45,247,704,notes.length*22+9,'#eff6f3',7);
+        notes.forEach((t,k)=>text(t,397,268+k*22,665,14,ink,false,'middle'));
+        scopeLines.forEach((t,k)=>text(t,742,281+notes.length*22+k*20,675,14,muted,true));
+      }else{
+        text(f.name,747,83,405,19,ink,true);
+        text('تابع حركات الحساب',46,83,240,15,muted,false,'left');
+        rect(45,98,704,39,'#eaf5f1',6);
+        text(a.complete?'رصيد منقول من الصفحة السابقة':'صافي النتائج المنقول من الصفحة السابقة',736,124,434,16,ink,true);
+        number(balance(p.start),56,124,202,18,ink);
+      }
+      const top=(i?183:firstHead)-40;
+      rect(45,top,704,39,'#e4f1ed',6);
+      text('التاريخ',735,top+25,100,15,ink,true);
+      text('تفاصيل الحركة',604,top+25,210,15,ink,true);
+      const mx=hasBalance?198:57;
+      text('المبلغ',mx,top+25,120,15,ink,true,'left');
+      if(hasBalance)text('الرصيد بعدها',57,top+25,126,15,ink,true,'left');
+      if(!p.items.length)text('لا توجد حركات مطابقة',736,p.y+36,625,16,muted);
+      for(const {row:r,part,other,y,h,continuation} of p.items){
+        const c=shade(r),[day,time]=r.when.split(' · ');
+        rect(45,y+h-1,704,1,'#dce7e4');
+        rect(612,y+12,3,h-24,c);
+        text(day,736,y+26,109,15,ink,true,'right',true);
+        text(time,736,y+47,105,13,muted,false,'right',true);
+        const label=(continuation?'تابع · ':'')+labelFor(r)+(r.orderNo?' \u2066#'+r.orderNo+'\u2069':'');
+        text(label,600,y+26,hasBalance?268:402,16,r.kind==='profit'&&r.amount>=0?ink:c,true);
+        if(!continuation){
+          number(signed(r.amount),mx,y+31,hasBalance?126:134,19,c);
+          if(hasBalance)number(r.after==null?'—':balance(r.after),57,y+31,132,18,ink);
+        }
+        part.forEach((t,k)=>text(t,600,y+47+20*k,hasBalance?268:402,14,muted));
+        other.forEach((t,k)=>text(t,734,y+47+20*(part.length+k),659,14,muted));
+      }
+      const last=i===list.length-1;
+      const closing=last?final:a.complete?'رصيد مرحّل إلى الصفحة التالية':'صافي النتائج المرحّل إلى الصفحة التالية';
+      const y=Math.min(995,Math.max(p.y+16, p.items.length?0:p.y+64));
+      rect(45,y,704,51,'#e8f4ef',8);
+      text(closing,734,y+32,429,17,ink,true);
+      number(balance(last?value:list[i+1].start)+' '+f.currency,57,y+33,224,22,ink);
+      rect(45,1059,704,1,'#dce7e4');
+      text(f.asOf,747,1085,240,13,muted,false,'right',true);
+      text('صفحة '+(i+1)+' من '+list.length,397,1085,130,14,ink,true,'middle');
+      text(f.ref,46,1085,242,13,muted,false,'left',true);
+      return out+'</svg>';
+    });
   }
   function html(f){
-    if(f.simple)return simpleHtml(f);
+    if(f.statement)return simpleHtml(f);
     return `<style>${style}</style><div class="ms-doc" dir="rtl"><header>${meta(f).map(l=>'<div>'+esc(l)+'</div>').join('')}</header>
       ${f.totals.map(([l,n])=>`<section class="line"><span>${esc(l)}</span>${sign(n)}</section>`).join('')}
       ${f.rows.map(r=>`<section><div class="line"><b>${esc(rowLabel(r))}</b>${sign(r.amount)}</div><small>${esc(r.when)}</small>
@@ -166,17 +263,17 @@ globalThis.StatementFiles=(()=>{
     });
   }
   // Rasterize one mobile-width page at a time so Arabic glyph shaping is identical to the device.
-  function pdf(f){
+  async function pdf(f){
     const c=document.createElement('canvas'),W=400,H=566,scale=f.rows.length>80?2:3;
-    c.width=W*scale;c.height=H*scale;
+    c.width=f.statement?1588:W*scale;c.height=f.statement?2246:H*scale;
     const ctx=c.getContext('2d',{alpha:false});
-    ctx.scale(scale,scale);
+    if(!f.statement)ctx.scale(scale,scale);
     const parts=[],offsets=[0],kids=[];
     let offset=0,y=0;
     const put=v=>{const b=typeof v==='string'?bytes(v):v;parts.push(b);offset+=b.length;};
     const obj=(n,...data)=>{offsets[n]=offset;put(n+' 0 obj\n');data.forEach(put);put('\nendobj\n');};
     put('%PDF-1.4\n');
-    const ink='#153d39', muted='#445e60';
+
     function draw(text,right,top,size=12,fill=ink,bold=false,max=360,ltr=false){
       ctx.font=(bold?'bold ':'')+size+'px Arial,sans-serif';
       ctx.direction=ltr?'ltr':'rtl';ctx.textAlign=ltr?'left':'right';ctx.fillStyle=fill;
@@ -218,48 +315,26 @@ globalThis.StatementFiles=(()=>{
       draw(label,377,y+17,12,ink,true,215);draw(signed(n),22,y+17,15,color(n),true,128,true);y+=27;
       details.forEach(line);y+=3;
     }
-    function simplePages(){
-      const [[title,total],...summary]=f.totals;
-      const after=f.rows.some(r=>r.after!=null);
-      draw(f.title,378,y+11,13,ink,true,200);
-      draw(f.asOf,22,y+11,11,muted,false,150,true);y+=23;
-      ctx.fillStyle='#e7f5ef';ctx.fillRect(16,y,368,44);
-      draw(title+' · كامل الحساب',375,y+27,13,ink,true,188);
-      draw(num(total)+' '+f.currency,25,y+28,18,color(total),true,154,true);y+=51;
-      for(const [label,n] of summary)entry(label,n);
-      line(f.scope+' · من الأقدم إلى الأحدث');
-      if(!f.rows.length)line('لا توجد حركات مطابقة');
-      for(const r of f.rows){
-        const more=movementDetails(r);
-        const customer=r.customerName||(r.kind==='payment'?'دفعة على الحساب':r.orderNo?'طلب':activity[r.kind]);
-        ctx.font='bold 14px Arial,sans-serif';
-        const long=ctx.measureText(customer).width>206;
-        space(59+Math.min(144,(more.length+Number(long))*18));
-        ctx.fillStyle='#f2f7f6';ctx.fillRect(16,y,368,52);
-        draw(long?'تفاصيل الطلب':customer,376,y+18,14,ink,true,208);
-        draw((r.orderNo?'#'+r.orderNo+'   ·   ':'')+r.when,165,y+39,11,muted,false,210,true);
-        draw(activity[r.kind],150,y+18,10,muted,false,60);
-        draw(signed(r.amount),23,y+18,14,color(r.amount),true,65,true);
-        if(after&&r.after!=null){
-          draw('الرصيد بعدها',150,y+39,10,muted,false,62);
-          draw(balance(r.after),23,y+39,12,ink,true,64,true);
-        }
-        y+=54;
-        if(long)line(customer);
-        more.forEach(line);y+=5;
+    if(f.statement){
+      for(const svg of pages(f)){
+        const image=new Image();
+        const url=URL.createObjectURL(new Blob([svg],{type:'image/svg+xml;charset=utf-8'}));
+        try{
+          image.src=url;await image.decode();
+          ctx.drawImage(image,0,0,c.width,c.height);
+          finish();
+        }finally{URL.revokeObjectURL(url);}
       }
-    }
-    start();
-    if(f.simple)simplePages();
-    else{
+    }else{
+      start();
       meta(f).forEach(line);y+=6;
       for(const [label,n] of f.totals)entry(label,n);
       for(const r of f.rows){
         const label=rowLabel(r),long=label.length>30;
         entry(long?label.split(' ')[0]+' للمسوّقة':label,r.amount,[r.when,...(long?[label]:[]),...rowDetails(r)]);
       }
+      finish();
     }
-    finish();
     obj(1,'<< /Type /Catalog /Pages 2 0 R >>');
     obj(2,'<< /Type /Pages /Count '+kids.length+' /Kids ['+kids.join(' ')+'] >>');
     const xref=offset;
@@ -275,7 +350,9 @@ globalThis.StatementFiles=(()=>{
   async function output(f,mode){
     if(mode==='print'){
       const w=window.open('','_blank');if(!w){toast('اسمح بالنوافذ المنبثقة للطباعة','err');return false;}
-      w.document.write(`<!doctype html><html dir="rtl" lang="ar"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${f.ref}</title></head><body>${html(f)}</body></html>`);
+      const body=f.statement?
+        '<style>@page{size:A4;margin:0}body{margin:0}svg{display:block;width:100%;height:auto}svg+svg{break-before:page}@media print{svg{height:99vh}}</style>'+pages(f).join(''):html(f);
+      w.document.write(`<!doctype html><html dir="rtl" lang="ar"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${f.ref}</title></head><body>${body}</body></html>`);
       w.document.close();if(!pushClient.native?.embedded)w.print();return;
     }
     if(mode==='excel'){
@@ -287,7 +364,7 @@ globalThis.StatementFiles=(()=>{
       return download(new File(excel(f),f.ref+'.xlsx',{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}));
     }
     if(f.internal&&mode==='share')return;
-    const file=new File(pdf(f),f.ref+'.pdf',{type:'application/pdf'});
+    const file=new File(await pdf(f),f.ref+'.pdf',{type:'application/pdf'});
     if(mode==='share'){
       try{
         if(navigator.canShare?.({files:[file]}))return await navigator.share({files:[file],title:'كشف الحساب'});
@@ -296,5 +373,5 @@ globalThis.StatementFiles=(()=>{
     }
     download(file);
   }
-  return {html,output};
+  return {html,output,validLogo};
 })();

@@ -62,6 +62,8 @@ const {serve,route,populate}=require('./workspace-fixture.cjs');
   assert.equal(await simple.first().locator('.ms-effect bdi').innerText(),'+50,000');
   assert.equal(await simple.last().locator('.ms-running bdi').innerText(),'63,500');
   assert.match(await simple.nth(2).innerText(),/إلغاء ربح الطلب/);
+  assert.match(await simple.nth(2).innerText(),/أُضيف الربح في 02\/06\/2026/);
+  assert.equal(await simple.nth(5).locator('.ms-effect').evaluate(e=>getComputedStyle(e).color),'rgb(34, 93, 163)');
   assert.match(await simple.nth(4).innerText(),/أجرة إرجاع/);
   assert.doesNotMatch(await simple.nth(5).innerText(),/سارة|هدى حسن|ربح الطلب|#/);
   assert.doesNotMatch(await p.locator('.ms-proof').innerText(),/رأس المال|ملاحظة خاصة|0944123456/);
@@ -159,6 +161,60 @@ const {serve,route,populate}=require('./workspace-fixture.cjs');
   assert.equal(await p.locator('.ms-row').count(),24);
   await click('more');
   assert.equal(await p.locator('.ms-row').count(),48);
+  await click('export');
+  await p.locator('.ms-logo-controls summary').click();
+  const logo=await p.evaluate(()=>{
+    const c=document.createElement('canvas'),ctx=c.getContext('2d');
+    c.width=140;c.height=60;ctx.fillStyle='#074f49';ctx.fillRect(0,0,140,60);
+    ctx.fillStyle='white';ctx.font='bold 24px Arial';ctx.fillText('TEST',30,40);
+    return c.toDataURL().split(',')[1];
+  });
+  await p.locator('[name="logoFile"]').setInputFiles({name:'logo.png',mimeType:'image/png',buffer:Buffer.from(logo,'base64')});
+  await p.locator('.ms-logo-controls img').waitFor();
+  await p.locator('#ms-export button.primary').click();
+  const effects=await p.locator('.ms-effect bdi').allTextContents();
+  assert.equal(effects.length,517);
+  await p.evaluate(()=>{window.previousNative=pushClient.native;pushClient.native={embedded:true};});
+  const [print]=await Promise.all([p.waitForEvent('popup'),click('print')]);
+  await print.locator('svg').first().waitFor();
+  const sheets=await print.locator('svg').evaluateAll(pages=>pages.map(svg=>({
+    logo:!!svg.querySelector('image'),
+    titles:[...svg.querySelectorAll('text')].map(t=>t.textContent),
+    outside:[...svg.querySelectorAll('text')].filter(t=>{const b=t.getBBox();return b.x<0||b.y<0||b.x+b.width>794||b.y+b.height>1123;}).length
+  })));
+  assert.ok(sheets.length>2);
+  const orderNos=sheets.flatMap(s=>s.titles.flatMap(t=>t.match(/#\d+/g)||[]));
+  const expectedOrders=await p.locator('.ms-person bdi').allTextContents();
+  assert.deepEqual(orderNos,expectedOrders);
+  let offset=0,carry=0;
+  for(const [i,sheet] of sheets.entries()){
+    const labels=sheet.titles;
+    assert.equal(sheet.outside,0);
+    assert.ok(sheet.logo&&labels.includes('صفحة '+(i+1)+' من '+sheets.length));
+    for(const header of ['التاريخ','تفاصيل الحركة','المبلغ','الرصيد بعدها'])assert.ok(labels.includes(header));
+    if(i){
+      const incoming=labels.indexOf('رصيد منقول من الصفحة السابقة');
+      assert.ok(incoming>=0);
+      assert.equal(labels[incoming+1],carry.toLocaleString('en-US'));
+    }
+    const values=labels.slice(labels.indexOf('الرصيد بعدها')+1).filter(t=>/^[+−][0-9,]+$/.test(t));
+    assert.ok(values.length);
+    for(const amount of values){
+      assert.equal(amount,effects[offset++]);
+      carry+=Number(amount.replaceAll(',','').replace('−','-'));
+    }
+    const footer=labels.indexOf(i===sheets.length-1?'رصيدكِ في نهاية الفترة':'رصيد مرحّل إلى الصفحة التالية');
+    assert.ok(footer>=0);
+    assert.equal(labels[footer+1],carry.toLocaleString('en-US')+' ل.س');
+  }
+  assert.equal(offset,517);
+  assert.equal(carry,573500);
+  const printed=await print.pdf({path:'test-results/statement/multi.pdf',preferCSSPageSize:true,printBackground:true});
+  assert.equal(printed.toString('latin1').match(/\/Type\s*\/Page\b/g).length,sheets.length);
+  await print.close();
+  await p.evaluate(()=>{pushClient.native=window.previousNative;});
+  await click('back');
+  console.log('Verified '+offset+' movements across '+sheets.length+' pages');
   await click('filters');
   await p.fill('[name="q"]','3509');
   await p.locator('.ms-form button.primary').click();

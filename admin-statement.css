@@ -79,3 +79,28 @@
   #modal .sheet.ms-sheet{width:100%;max-width:none;max-height:calc(var(--visual-height,100dvh) - env(safe-area-inset-top))!important;height:calc(var(--visual-height,100dvh) - env(safe-area-inset-top));border-radius:0}
 }
 @media(max-width:355px){.ms-body{padding-inline:9px}.ms-hero,.ms-row{padding-inline:9px}.ms-totals bdi{font-size:12px}.ms-tabs{gap:1px}}
+
+/* Statement proof. A payment is money received, separate from a return charge. */
+.ms-sheet .ms-payment .ms-value .ms-money{color:#225da3;background:#edf4ff}
+.ms-sheet .ms-payment{border-inline-start-color:#5b91c8}
+.ms-logo-controls img,.ms-brand img{object-fit:contain;max-width:96px;max-height:42px}
+.ms-sheet .ms-simple{font:14px/1.55 Tahoma,Arial,sans-serif;color:#163e39;overflow-wrap:anywhere}
+.ms-simple .ms-brand,.ms-simple .ms-head,.ms-simple .ms-running{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.ms-simple .ms-brand{font-weight:bold;margin-bottom:10px}
+.ms-simple .ms-head{justify-content:space-between;padding:14px;background:#074f49;color:white;border-radius:13px;font-size:13px}
+.ms-simple .ms-head strong{display:block;font-size:19px}
+.ms-equation{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin-block:12px}
+.ms-equation div{font-size:12px;text-align:center;background:#f2f7f5;border-radius:8px;padding:6px 2px}
+.ms-equation div:last-child:nth-child(odd){grid-column:1/-1}
+.ms-equation strong{display:block;font-size:16px}
+.ms-simple .ms-note{font-size:12px}
+.ms-simple .ms-caption{padding:11px 0;border-bottom:2px solid #d5e6e0}
+.ms-simple .ms-entry{display:grid;grid-template-columns:1fr auto;gap:5px;padding:12px 0;border-bottom:1px solid #dce7e4}
+.ms-simple .ms-person{border-inline-start:3px solid var(--accent);padding-inline-start:7px;color:var(--accent);font-weight:bold}
+.ms-simple small{display:block;font-size:12px}
+.ms-simple .ms-effect{color:var(--accent);font-size:16px;font-weight:bold}
+.ms-simple .ms-running,.ms-simple .ms-extras{grid-column:1/-1}
+.ms-simple .ms-running{justify-content:space-between;font-size:13px}
+.ms-simple .ms-running bdi{font-weight:bold}
+.ms-simple .ms-closing{padding:10px;background:#e8f4ef;font-weight:bold;margin-top:12px}
+.ms-simple .ms-foot{font-size:11px;color:#526962;padding-top:12px}
