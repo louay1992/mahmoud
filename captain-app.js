@@ -526,7 +526,7 @@ async function savePrices(id){
 const SOPTS=[{k:"in_delivery",l:"قيد التوصيل"},{k:"delivered",l:"تم التسليم"},{k:"no_answer",l:"لم يتم الرد"},{k:"closed",l:"مغلق"},{k:"other",l:"ملاحظة أخرى"},{k:"cancelled",l:"إلغاء الطلب"}];
 let SM=null;
 function openStatus(id){ const o=D.orders.find(x=>x.id===id); SM={id,k:SOPTS.some(x=>x.k===o.status)?o.status:null,note:o.captain_note||""}; drawStatus() }
-function closeStatus(){ orderOpenRequest++;SM=null; $("modal").style.display="none"; $("modal").innerHTML="" }
+function closeStatus(){ globalThis.CaptainStatement?.dispose(); orderOpenRequest++;SM=null; $("modal").style.display="none"; $("modal").innerHTML="" }
 function pickStatus(k){ SM.note=$("sm_note").value; SM.k=k; drawStatus() }
 function drawStatus(){
   const o=D.orders.find(x=>x.id===SM.id);
@@ -623,6 +623,7 @@ function vAccSub(){
   const notice=ledgerError?(ledger?"تعذّر تحديث كشف الحساب. تظهر آخر نسخة متاحة.":"تعذّر تحميل الكشف الكامل. تظهر أحدث التفاصيل المتاحة على الجهاز."):
     ledgerLoading&&!ledger?"جارٍ تحميل كشف الحساب…":offline.readonly?"تُعرض آخر بيانات متاحة على هذا الجهاز.":"";
   $("main").innerHTML=`<button type="button" class="stk-back" id="ledger-back">رجوع إلى حسابي</button>
+   <button class="stk-back" onclick="CaptainStatement.open(me)">كشف الحساب الكامل</button>
    <div class="stk-hero"><div><div class="stk-l">مجموع ${title}</div><div class="stk-n" style="font-size:30px">${total==null?"—":money(total)}</div></div><div class="stk-ic" style="font-size:18px;font-weight:800">${count??"—"}</div></div>
    ${notice?`<p class="mut" role="status">${notice}${ledgerError?' <button type="button" class="btn btn-o btn-sm" id="ledger-retry">إعادة المحاولة</button>':""}</p>`:""}
    ${groups.size?[...groups.values()].map(d=>`<div class="dayh"><b>${dayLbl(d.t)}</b><span>${money(d.sum)}</span></div><div class="card" style="padding:4px 12px">${d.rows.join("")}</div>`).join(""):ledger?`<div class="empty" style="box-shadow:none">${EMPTY_SVG}<b>لا توجد بيانات بعد</b></div>`:""}
@@ -637,7 +638,8 @@ function vAcc(){
   const b=D.balance||{};
   const sq=(D.stock||[]).reduce((a,x)=>a+Math.max(0,Number(x.qty)||0),0);
   const row=(c,i,l,v,k)=>`<div class="acr" onclick="showLedger('${k}')"><div class="acr-i" style="background:${c}">${ic(i)}</div><div class="acr-l">${l}</div><div class="acr-v">${v}</div><span class="acr-ch">‹</span></div>`;
-  $("main").innerHTML = `<div class="bal"><div style="opacity:.85">المتبقي عليّ تسليمه للإدارة</div><div class="big">${money(b.balance)}</div><div style="opacity:.85;font-size:14px">${b.delivered_count||0} طلب مُسلَّم</div></div>
+  $("main").innerHTML = `<div class="bal" role="button" tabindex="0" title="كشف الحساب الكامل" style="cursor:pointer" onclick="CaptainStatement.open(me)" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();this.click()}"><div style="opacity:.85">${b.balance<0?'رصيد لي لدى الإدارة':'المتبقي عليّ تسليمه للإدارة'}</div><div class="big">${money(Math.abs(b.balance||0))}</div><div style="opacity:.85;font-size:14px">${b.delivered_count||0} طلب مُسلَّم</div></div>
+   <button class="stk-go cs-open" onclick="CaptainStatement.open(me)"><span class="stk-gi">${ic("wallet")}</span><span style="flex:1;text-align:start"><b>كشف الحساب الكامل</b><small>التسليمات والمرتجعات والدفعات · PDF</small></span><span>‹</span></button>
    <div class="card acr-card">
     ${row("#2563eb","box","مجموع الطلبات المسلّمة",money(b.delivered_total),"orders")}
     ${row("#16a34a","cash","مجموع الدفعات المسددة",money(b.paid_total),"pay")}

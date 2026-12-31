@@ -1942,31 +1942,9 @@ async function delPaymentIn(id,cid){ if(!await askc("سيزيد رصيد الك�
   if(await run(sb.from("captain_payments").delete().eq("id",id),"تم الحذف")){ await loadAll(); render(); showPayments(cid) } }
 async function delPayment(id){ if(!await askc("سيزيد رصيد الكابتن بقيمتها.",{title:"حذف الدفعة؟",ok:"حذف",cls:"r"})) return;
   if(await run(sb.from("captain_payments").delete().eq("id",id),"تم الحذف")) refresh() }
-async function statement(cid){
-  const c=D.captains.find(x=>x.id===cid);
-  if(!c) return;
-  const w=window.open("","_blank"); if(!w) return toast("اسمح بالنوافذ المنبثقة لطباعة الكشف");
-  const who=ME, {data,error}=await timedRead(sb.rpc("captain_statement",{p_captain:cid}));
-  if(error||!data?.balance||who!==ME||authGate.blocked||w.closed){
-    w.close();
-    if(who===ME&&!authGate.blocked) toast("تعذّر تحميل كشف الحساب","err");
-    return;
-  }
-  const {balance:b,orders:ords,payments}=data;
-  const pays=[...payments].reverse();
-  const sg=v=>(v>0?"+":"")+money(v);
-  w.document.write(`<!DOCTYPE html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>كشف حساب ${esc(c.name)}</title>
-  <style>body{font-family:Tahoma,Arial,sans-serif;padding:20px;color:#111}table{width:100%;border-collapse:collapse;margin:8px 0 20px}th,td{border:1px solid #ccc;padding:6px;text-align:right;font-size:13px}th{background:#f3f3f3}h1,h2{margin:6px 0}.t{font-size:17px;font-weight:700;line-height:1.8}</style></head><body>
-  <h1>${esc(D.settings.business_name||"")} — كشف حساب الكابتن: ${esc(c.name)}</h1><div>التاريخ: ${new Date().toLocaleDateString("ar-EG")}</div>
-  <h2>الطلبات المُسلَّمة</h2><table><tr><th>التاريخ</th><th>#</th><th>الزبون</th><th>بالسعر المثبت</th><th>بالسعر الفعلي</th><th>الفرق</th><th>المطلوب منه</th><th>أجور التوصيل (للكابتن)</th></tr>
-  ${ords.map(o=>`<tr><td>${dt(o.delivered_at)}</td><td>${o.order_no}</td><td>${esc(o.customer_name)}</td><td>${money(o.list_total)}</td><td>${money(o.items_total)}</td><td>${sg(Number(o.items_total)-Number(o.list_total))}</td><td>${money(o.owed_amount??o.items_total)}</td><td>${money(o.delivery_fee)}</td></tr>`).join("")}</table>
-  <h2>الدفعات المستلمة من الكابتن</h2><table><tr><th>التاريخ</th><th>المبلغ</th><th>ملاحظة</th></tr>
-  ${pays.map(p=>`<tr><td>${dt(p.created_at)}</td><td>${money(p.amount)}</td><td>${esc(p.note)}</td></tr>`).join("")}</table>
-  <div class="t">المطلوب منه: ${money(b.delivered_total)} · المستلَم: ${money(b.paid_total)} · المتبقي على الكابتن: ${money(b.balance)}<br>فرق الأسعار الإجمالي عن المثبت: ${sg(Number(b.variance||0))}</div>
-  </body></html>`);
-  printReport(w);
+function statement(cid){
+  return CaptainStatement.open(D.captains.find(c=>c.id===cid));
 }
-
 /* ================= الرئيسية ================= */
 const GROUPS=[["new","📥","طلبات بلا كابتن",true],["assigned","🆕","مُسندة (بانتظار استلام الكابتن)",true],["in_delivery","🚚","قيد التوصيل",true],["no_answer","📵","لم يتم الرد",true],["closed","🔒","مغلق",true],["other","📝","ملاحظة أخرى",true],["delivered","✅","مُسلَّمة",false],["cancelled","❌","ملغية",false],["returned","↩️","مرتجعة",false]];
 let HF={status:"all",cap:"all",q:"",group:true};
@@ -2106,6 +2084,7 @@ let SM=null;
 function openStatus(id){ const o=D.orders.find(x=>x.id===id); SM={id,k:SOPTS.some(x=>x.k===o.status)?o.status:null,note:o.captain_note||""}; drawStatus() }
 function closeStatus({fade=false}={}){
   globalThis.MarketerStatement?.dispose();
+  globalThis.CaptainStatement?.dispose();
   const modal=$("modal"), wasMore=AdminWorkspace.isMoreOpen();
   if(modal.style.display==="flex")AdminMotion.retire(modal,{fade});
   SM=null; OD=null; EO=null; modal.style.display="none"; modal.innerHTML="";
