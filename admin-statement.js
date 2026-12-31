@@ -92,8 +92,8 @@ globalThis.MarketerStatement=(()=>{
     return out+pair('ربح الطلب عند التسليم',amount(r.profit));
   }
   function card(s,r){
-    const info=r.kind==='pending'?'معلّق '+signed(r.profit):!r.posted?'لا أثر مالي':r.amount>0?'إضافة':r.amount<0?'خصم':'دون تغيير';
-    const title=r.p?'دفعة للمسوّقة':L.titles[r.kind]+' <bdi>#'+esc(r.o.order_no)+'</bdi>';
+    const info=r.kind==='profit'?'ربح الطلب':r.kind==='pending'?'معلّق '+signed(r.profit):!r.posted?'لا أثر مالي':r.amount>0?'إضافة':r.amount<0?'خصم':'دون تغيير';
+    const title=r.p?'دفعة للمسوّقة':(r.kind==='profit'?'طلب':L.titles[r.kind])+' <bdi>#'+esc(r.o.order_no)+'</bdi>';
     return `<article class="ms-row ${tone(r.amount)}">${s.picking?`<input type="checkbox" data-mark="${r.key}" aria-label="تحديد الطلب ${esc(r.o.order_no)}" ${s.selected.has(r.key)?'checked':''}>`:''}
       <details><summary><span><b>${title}</b>${r.o?.customer_name?`<small>${esc(r.o.customer_name)}</small>`: ''}<small>${date(r.at)} ${s.book.issues.has(r.o?.id)?' · للمراجعة':''}</small></span>
       <span class="ms-value">${r.posted?amount(r.amount):''}<small>${info}</small></span></summary>
@@ -129,10 +129,10 @@ globalThis.MarketerStatement=(()=>{
       <div class="ms-tabs">${Object.entries(tabs).map(([k,l])=>btn('tab',l,k,k===tab?'on':'')).join('')}</div>
       <div class="ms-tools">${btn('filters','الفلاتر'+(filtered?' •':''))}${btn('since','منذ آخر دفعة') }${tab==='orders'?btn('pick',s.picking?'إلغاء':'تحديد'):''}${filtered?btn('clear','مسح'):''}</div>
       ${count?btn('review','للمراجعة · '+count):''}
-      <p class="ms-scope">${esc(scope(s))}</p>
+      <p class="ms-scope">${esc(scope(s))} · من الأقدم إلى الأحدث</p>
       <details class="ms-sub"><summary>${a.rows.length} نتيجة · ${line} ${amount(a.net)}</summary>
       ${pair('مبيعات التسليم قبل الراجع',money(a.sales/100))}${pair('الأرباح',amount(a.earned))}${pair('عكس الأرباح',amount(a.reversed))}${pair('أجور الراجع',amount(a.fees))}${pair('الدفعات',amount(a.paid))}${tab==='orders'?pair('المعلّق ضمن النتائج',money(a.pending/100)):''}<p>${stats}</p></details>
-      <div class="ms-items">${a.rows.slice().reverse().slice(0,s.limit).map(r=>card(s,r)).join('')||'<p class="ms-empty">لا توجد نتائج مطابقة</p>'}</div>
+      <div class="ms-items">${a.rows.slice(0,s.limit).map(r=>card(s,r)).join('')||'<p class="ms-empty">لا توجد نتائج مطابقة</p>'}</div>
       ${a.rows.length>s.limit?btn('more','عرض المزيد','','wide'):''}
       <div class="ms-actions">${btn('export',s.selected.size?'استخراج المحدد ('+s.selected.size+')':'استخراج الكشف','','primary')}${btn('pay','تسديد دفعة')}</div>`;
   }
@@ -185,21 +185,22 @@ globalThis.MarketerStatement=(()=>{
     s.body.innerHTML=`<form class="ms-form" id="ms-export"><h3>استخراج الكشف</h3>
       <p>${s.selected.size?s.selected.size+' طلبات محددة':tabs[s.tab]+' · '+s.report.rows.length+' نتيجة'} · ${esc(scope(s))}</p>
       ${select('audience','النسخة',{public:'للمسوّقة · دون بيانات داخلية',internal:'للإدارة فقط'},'public')}
-      ${select('mode','المحتوى',{detail:'تفصيلي',summary:'ملخص',orders:'تفصيلي مع بيانات الطلبات',due:'الرصيد المستحق الآن فقط',custom:'اختيار الحقول'},'detail')}
+      ${select('mode','المحتوى',{detail:'كشف مبسّط',summary:'ملخص',orders:'تفصيلي مع بيانات الطلبات',due:'الرصيد المستحق الآن فقط',custom:'اختيار الحقول'},'detail')}
       <fieldset hidden><legend>حقول إضافية</legend>${Object.entries(columns).map(([k,l])=>`<label ${privateKeys.includes(k)?'class="ms-private" hidden':''}><input type="checkbox" name="col" value="${k}" ${k==='orderNo'?'checked':''}>${l}</label>`).join('')}</fieldset>
-      <p>يظهر اسم الزبون في نسخة المسوّقة فقط عند اختياره. يبقى الهاتف ورأس المال وملاحظات الدفعات للإدارة فقط. يظهر الرصيد المستحق على مستوى الحساب.</p>
+      <p>يشمل الكشف المبسّط رقم الطلب واسم الزبون وربح الطلب. لإخفاء الاسم استخدم «اختيار الحقول». يبقى الهاتف ورأس المال وملاحظات الدفعات للإدارة فقط. يظهر الرصيد المستحق على مستوى الحساب.</p>
       <div class="ms-actions"><button class="primary">معاينة الكشف</button>${btn('back','رجوع')}</div></form>`;
   }
   function preview(s,f,cols){
     const {book:b}=s, internal=f.audience==='internal',due=f.mode==='due';
     const a=L.report(b,s.f,s.tab,s.selected);
-    const selected=f.mode==='custom'?cols:f.mode==='orders'?Object.keys(columns):['orderNo','balance','status','pending','note'];
-    // Customer names require an explicit selection in the shareable copy.
-    const fields=selected.filter(k=>internal||(!privateKeys.includes(k)&&(k!=='customerName'||f.mode==='custom')));
+    const simple=!internal&&!due&&f.mode!=='summary';
+    const selected=f.mode==='custom'?cols:f.mode==='orders'?Object.keys(columns):
+      simple?['orderNo','customerName','balance','pending']:['orderNo','customerName','balance','status','pending','note'];
+    const fields=selected.filter(k=>internal||!privateKeys.includes(k));
     const show=k=>fields.includes(k), rows=[];
-    if(!due&&f.mode!=='summary')for(const r of a.rows.slice().reverse()){
+    if(!due&&f.mode!=='summary')for(const r of a.rows){
       const o=r.o, details=[];
-      if(show('balance')&&r.posted)details.push('قبلها '+'\u2066'+signed(r.before)+'\u2069   /   بعدها \u2066'+signed(r.after)+'\u2069');
+      if(!simple&&show('balance')&&r.posted)details.push('قبلها '+'\u2066'+signed(r.before)+'\u2069   /   بعدها \u2066'+signed(r.after)+'\u2069');
       if(show('note')&&r.p?.note)details.push('ملاحظة · '+r.p.note);
       if(o){
         if(show('status'))details.push('الحالة الحالية · '+ST[o.status]);
@@ -211,17 +212,30 @@ globalThis.MarketerStatement=(()=>{
         if(show('phone')&&o.customer_phone)details.push('هاتف الزبون · '+o.customer_phone);
         if(show('capital'))details.push('رأس المال '+moneyText(r.capital/100));
       }
-      rows.push({label:L.titles[r.kind]+(r.p?' '+r.p.id:''),
+      rows.push({kind:r.kind,label:L.titles[r.kind]+(r.p?' '+r.p.id:''),
+        orderProfit:o?(r.kind==='profit'?r.profit:r.kind==='reversal'?r.amount:0):undefined,
         orderNo:o&&show('orderNo')?String(o.order_no??''):undefined,
         customerName:o&&show('customerName')?o.customer_name?.trim()||'—':undefined,
         amount:r.amount,when:stamp(r.at),details,
-        before:show('balance')?r.before:undefined,after:show('balance')?r.after:undefined});
+        before:show('balance')&&(!simple||f.mode!=='detail')?r.before:undefined,after:show('balance')?r.after:undefined});
     }
     const totals=[[status(b.balance),b.balance]];
-    if(!due)totals.push(['رصيد بداية الفترة',a.opening],['رصيد نهاية الفترة',a.closing],['مبيعات التسليم قبل الراجع',a.sales],['أرباح التسليم قبل الراجع',a.earned],['عكس الأرباح',a.reversed],['أجور الراجع',a.fees],['الدفعات',a.paid],['المعلّق الحالي لكامل الحساب',b.pending],[s.tab==='orders'?'أثر آخر حركة للطلبات':'صافي النتائج',a.net]);
+    if(simple){
+      const partial=s.tab!=='ledger'||s.selected.size||a.rows.length!==b.movements.length;
+      totals[0][0]=b.balance<0?'المبلغ المطلوب منكِ':b.balance>0?'المبلغ المستحق لكِ':'الحساب متوازن';
+      if(a.opening)totals.push(['رصيد بداية الفترة',a.opening]);
+      if(a.reversed||a.fees||a.paid||partial||a.opening){
+        for(const [label,value] of [['أرباح الطلبات',a.earned],['أرباح أُلغيت بعد الإرجاع',a.reversed],['أجور المرتجعات',a.fees],['دفعات استلمتِها',a.paid]]){
+          if(value)totals.push([label,value]);
+        }
+      }
+      if(partial)totals.push([s.tab==='orders'?'صافي آخر حركة لكل طلب معروض':'صافي الحركات المعروضة',a.net]);
+      if(s.f.to&&a.closing!==b.balance)totals.push(['رصيد نهاية الفترة',a.closing]);
+      if(b.pending&&show('pending'))totals.push(['أرباح معلّقة خارج رصيد الحساب',b.pending]);
+    }else if(!due)totals.push(['رصيد بداية الفترة',a.opening],['رصيد نهاية الفترة',a.closing],['مبيعات التسليم قبل الراجع',a.sales],['أرباح التسليم قبل الراجع',a.earned],['عكس الأرباح',a.reversed],['أجور الراجع',a.fees],['الدفعات',a.paid],['المعلّق الحالي لكامل الحساب',b.pending],[s.tab==='orders'?'أثر آخر حركة للطلبات':'صافي النتائج',a.net]);
     const ref='MS-'+Date.now().toString(36).toUpperCase()+'-'+crypto.getRandomValues(new Uint32Array(1))[0].toString(36).toUpperCase();
-    s.file={ref,internal,rows,totals,currency:CUR,title:D.settings.business_name||'كشف الحساب',name:s.person.name,
-      scope:due?'الرصيد الحالي لكامل الحساب':tabs[s.tab]+' · '+scope(s)+' · '+a.rows.length+(s.selected.size?' محددة':' نتيجة'),
+    s.file={ref,internal,simple,rows,totals,currency:CUR,title:D.settings.business_name||'كشف الحساب',name:s.person.name,
+      scope:due?'الرصيد الحالي لكامل الحساب':simple?scope(s)+' · '+(s.selected.size?'طلبات محددة':tabs[s.tab])+' ('+a.rows.length+')':tabs[s.tab]+' · '+scope(s)+' · '+a.rows.length+(s.selected.size?' محددة':' نتيجة'),
       asOf:stamp(s.asOf),issued:stamp(Date.now())};
     showProof(s);
   }

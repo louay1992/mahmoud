@@ -37,6 +37,8 @@ const {serve,route,populate}=require('./workspace-fixture.cjs');
   await p.screenshot({path:'test-results/statement/mobile.png'});
   assert.equal(await p.locator('.ms-hero>div>.ms-money').textContent(),'+63,500');
   assert.match(await p.locator('.ms-row summary').filter({hasText:'#1042'}).first().innerText(),/هدى حسن/);
+  assert.match(await p.locator('.ms-row summary').first().innerText(),/#1041/);
+  assert.match(await p.locator('.ms-row summary').last().innerText(),/#1046/);
   for(const width of [320,360,390,430]){
     await p.setViewportSize({width,height:844});
     assert.ok(await p.evaluate(()=>Array.from(document.querySelectorAll('.ms-sheet,.ms-row,.ms-body,.ms-hero')).every(el=>el.scrollWidth<=el.clientWidth+1)));
@@ -52,10 +54,27 @@ const {serve,route,populate}=require('./workspace-fixture.cjs');
   assert.equal(await p.locator('.ms-row').count(),1);
   await click('clear');
   await click('export');
+  await p.locator('.ms-form button.primary').click();
+  const simple=p.locator('.ms-entry');
+  assert.deepEqual(await simple.locator('.ms-person bdi').allTextContents(),['#1041','#1042','#1042','#1043','#1044','#1046']);
+  assert.match(await simple.first().innerText(),/سارة أحمد الرفاعي/);
+  assert.match(await simple.first().innerText(),/ربح الطلب/);
+  assert.equal(await simple.first().locator('.ms-effect bdi').innerText(),'+50,000');
+  assert.equal(await simple.last().locator('.ms-running bdi').innerText(),'63,500');
+  assert.match(await simple.nth(2).innerText(),/إلغاء ربح الطلب/);
+  assert.match(await simple.nth(4).innerText(),/أجرة إرجاع/);
+  assert.doesNotMatch(await simple.nth(5).innerText(),/سارة|هدى حسن|ربح الطلب|#/);
+  assert.doesNotMatch(await p.locator('.ms-proof').innerText(),/رأس المال|ملاحظة خاصة|0944123456/);
+  for(const width of [320,390,430]){
+    await p.setViewportSize({width,height:844});
+    assert.ok(await p.locator('.ms-doc').evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+  }
+  await click('export');
   await p.selectOption('[name="mode"]','orders');
   await p.locator('.ms-form button.primary').click();
   const proof=await p.locator('.ms-proof').innerText();
-  assert.ok(!/رأس المال|ملاحظة خاصة|سارة|هدى حسن|0944123456/.test(proof));
+  assert.match(proof,/هدى حسن/);
+  assert.doesNotMatch(proof,/رأس المال|ملاحظة خاصة|0944123456/);
   assert.ok(proof.includes('−20,000'));
   await p.screenshot({path:'test-results/statement/proof.png'});
   for(const [key,ext]of [['excel','xlsx'],['pdf','pdf']]){
@@ -82,7 +101,7 @@ const {serve,route,populate}=require('./workspace-fixture.cjs');
   const entries=p.locator('.ms-doc section:not(.line)');
   const returned=entries.filter({hasText:'#1042'});
   assert.equal(await returned.count(),2);
-  for(const row of await returned.all())assert.match(await row.innerText(),/اسم الزبون · هدى حسن/);
+  for(const row of await returned.all())assert.match(await row.locator('.ms-person').innerText(),/هدى حسن/);
   assert.match(await entries.filter({hasText:'#1041'}).innerText(),/سارة أحمد الرفاعي/);
   assert.doesNotMatch(await entries.filter({hasText:'payment1234'}).innerText(),/اسم الزبون|#/);
   assert.doesNotMatch(await p.locator('.ms-proof').innerText(),/0944123456|رأس المال|ملاحظة خاصة/);
@@ -117,6 +136,14 @@ const {serve,route,populate}=require('./workspace-fixture.cjs');
   assert.equal(await p.locator('[data-ms="share"]').count(),0);
   assert.equal(await p.locator('.ms-doc section:not(.line)').count(),1);
   await click('back');
+  await click('pick');
+  await click('export');
+  await p.locator('#ms-export button.primary').click();
+  const pending=p.locator('.ms-entry').filter({hasText:'#1045'});
+  assert.match(await pending.innerText(),/معلّق خارج الرصيد/);
+  assert.equal(await pending.locator('.ms-effect bdi').innerText(),'0');
+  await click('back');
+  await p.locator('[data-ms="tab"][data-value="ledger"]').click();
   await p.evaluate(()=>{
     const tables=fixtures.tables,base=tables.orders[0];
     for(let i=0;i<510;i++){
