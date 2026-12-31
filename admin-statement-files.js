@@ -107,14 +107,16 @@ globalThis.StatementFiles=(()=>{
     for(const row of f.rows){
       const details=wrap(caption(row),hasBalance?266:402);
       const lines=extras(row).flatMap(t=>wrap(t,655));
-      const fullHeight=45+20*Math.max(1,details.length+lines.length);
+      const fullHeight=45+20*(Math.max(1,details.length)+lines.length);
       if(page.items.length&&page.y+fullHeight>983)page=next();
       let continuation=false;
       do{
         const cap=Math.floor((983-page.y-45)/20);
-        if(cap<1){page=next();continue;}
-        const part=details.splice(0,cap),other=lines.splice(0,cap-part.length);
-        const h=45+Math.max(1,part.length+other.length)*20;
+        if(cap<1||(!details.length&&lines.length&&cap<2)){page=next();continue;}
+        // Keep the date and the vertical accent clear of full-width detail lines.
+        const part=details.splice(0,cap),mainLines=Math.max(1,part.length);
+        const other=lines.splice(0,cap-mainLines);
+        const h=45+(mainLines+other.length)*20;
         page.items.push({row,part,other,y:page.y,h,continuation});
         if(!continuation){
           carry+=row.amount;
@@ -173,7 +175,7 @@ globalThis.StatementFiles=(()=>{
       for(const {row:r,part,other,y,h,continuation} of p.items){
         const c=shade(r),[day,time]=r.when.split(' · ');
         rect(45,y+h-1,704,1,'#dce7e4');
-        rect(612,y+12,3,h-24,c);
+        rect(612,y+12,3,h-24-other.length*20,c);
         text(day,736,y+26,109,15,ink,true,'right',true);
         text(time,736,y+47,105,13,muted,false,'right',true);
         const label=(continuation?'تابع · ':'')+labelFor(r)+(r.orderNo?' \u2066#'+r.orderNo+'\u2069':'');
@@ -183,7 +185,7 @@ globalThis.StatementFiles=(()=>{
           if(hasBalance)number(r.after==null?'—':balance(r.after),57,y+31,132,18,ink);
         }
         part.forEach((t,k)=>text(t,600,y+47+20*k,hasBalance?268:402,14,muted));
-        other.forEach((t,k)=>text(t,734,y+47+20*(part.length+k),659,14,muted));
+        other.forEach((t,k)=>text(t,734,y+47+20*(Math.max(1,part.length)+k),659,14,muted));
       }
       const last=i===list.length-1;
       const closing=last?final:a.complete?'رصيد مرحّل إلى الصفحة التالية':'صافي النتائج المرحّل إلى الصفحة التالية';

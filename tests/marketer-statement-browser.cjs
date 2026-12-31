@@ -84,9 +84,17 @@ const {serve,route,populate}=require('./workspace-fixture.cjs');
     await download.saveAs('test-results/statement/report.'+ext);
     assert.ok(download.suggestedFilename().endsWith(ext));
   }
-  await p.evaluate(()=>{navigator.canShare=()=>true;navigator.share=async({files})=>{window.shareType=files[0].type;};});
+  await p.evaluate(()=>{
+    navigator.canShare=()=>true;
+    navigator.share=async({files})=>{
+      const [file]=files;
+      window.sharedStatement={type:file.type,header:await file.slice(0,5).text(),count:files.length};
+    };
+  });
   await click('share');
-  assert.equal(await p.evaluate(()=>window.shareType),'application/pdf');
+  // Wait for page rendering and the asynchronous share callback, not just the button click.
+  await p.waitForFunction(()=>!!window.sharedStatement);
+  assert.deepEqual(await p.evaluate(()=>window.sharedStatement),{type:'application/pdf',header:'%PDF-',count:1});
   await click('back');
   await p.locator('.ms-hero summary').click();
   await click('archive');await click('saved');
