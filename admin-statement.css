@@ -1,3 +1,4 @@
+@media(min-width:900px){#main .cs-open{display:none}}
 /* Compact mobile ledger, also used in the desktop sheet. */
 #modal .sheet.ms-sheet{
   --ink:#133b38;--muted:#516b6a;--line:#d7e4e0;--paper:#f3f7f6;

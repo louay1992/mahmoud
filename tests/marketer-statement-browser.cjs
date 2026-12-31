@@ -237,5 +237,6 @@ const {serve,route,populate}=require('./workspace-fixture.cjs');
   assert.equal(await p.locator('#modal .ms-sheet').count(),0);
   assert.deepEqual(errors,[]);
   console.log('Mobile statement passed');
+  await require('./captain-statement-browser.cjs')(context,origin);
  }finally{await browser?.close();server.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

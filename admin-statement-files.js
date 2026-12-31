@@ -4,7 +4,8 @@ globalThis.StatementFiles=(()=>{
   const signed=n=>(n<0?'−':n>0?'+':'')+num(n);
   const color=n=>n<0?'#ab1838':n>0?'#006440':'#49615f';
   const sign=n=>`<bdi dir="ltr" style="color:${color(n)};font-weight:800">${signed(n)}</bdi>`;
-  const meta=f=>[f.title+' · كشف حساب '+f.name,(f.internal?'للإدارة فقط':'نسخة المسوّقة')+' · '+f.currency,f.scope,
+  const audience=f=>f.statement?.captain?'الكابتن':'المسوّقة';
+  const meta=f=>[f.title+' · كشف حساب '+f.name,(f.internal?'للإدارة فقط':'نسخة '+audience(f))+' · '+f.currency,f.scope,
     'الرصيد يشمل كامل الحساب · البيانات بتاريخ '+f.asOf,'استخراج '+f.issued+' · '+f.ref];
   const style=`.ms-doc{font:14px/1.6 Tahoma,Arial,sans-serif;color:#173b39;overflow-wrap:anywhere}
     .ms-doc header{display:block;position:static;background:#fff;color:#194940;padding:0 0 10px;height:auto;box-shadow:none}
@@ -21,15 +22,33 @@ globalThis.StatementFiles=(()=>{
   const shade=r=>r.kind==='payment'?blue:r.amount<0?red:r.amount>0?green:muted;
   const activity={profit:'ربح الطلب',payment:'دفعة استلمتِها',reversal:'إلغاء ربح الطلب بعد الإرجاع',fee:'أجرة إرجاع',pending:'بانتظار التسليم',cancelled:'طلب ملغى',returned:'مرتجع دون خصم'};
   const balance=n=>(n<0?'−':'')+num(n);
-  const labelFor=r=>r.kind==='profit'&&r.amount<0?'خسارة الطلب':activity[r.kind];
+  const labelFor=r=>r.activity||(r.kind==='profit'&&r.amount<0?'خسارة الطلب':activity[r.kind]);
   const caption=r=>r.kind==='payment'?'مرجع الدفعة '+r.paymentRef:
-    [r.customerName,...(['reversal','fee'].includes(r.kind)?r.details.slice(0,1):[])].filter(Boolean).join(' · ');
+    [r.customerName,r.fee!=null&&r.kind==='delivery'?'توصيل '+balance(r.fee):'',...(['reversal','fee','returned'].includes(r.kind)?r.details.slice(0,1):[])].filter(Boolean).join(' · ');
   const extras=r=>[
     ...(r.before!=null?['الرصيد قبل الحركة · '+balance(r.before)]:[]),
-    ...r.details.slice(['reversal','fee'].includes(r.kind)?1:0)
+    ...(r.kind==='returned'&&r.fee?['إلغاء أجرة التوصيل '+num(r.fee)+' من مجموع الأجور فقط']:[]),
+    ...r.details.slice(['reversal','fee','returned'].includes(r.kind)?1:0)
   ];
   function summary(f){
     const a=f.statement,end=a.complete?a.closing:a.account;
+    if(a.captain){
+      const isolate=s=>'\u2066'+s+'\u2069';
+      const title=a.complete?(end<0?'رصيد لك لدى الإدارة':end===0?'الحساب متوازن':'المتبقي عليك للإدارة'):'رصيد كامل الحساب الآن';
+      const figures=a.complete?
+        [['رصيد سابق',a.opening,ink],['صافي المطلوب',a.netOwed,a.netOwed<0?red:green],['دفعات سلّمتها',-a.paid,blue],['رصيد آخر الفترة',end,ink]]:
+        [['صافي حركات الطلبات',a.netOwed,ink],['دفعات معروضة',-a.paid,blue],['صافي النتائج',a.net,ink]];
+      const note=[];
+      if(f.internal)note.push('نسخة للإدارة فقط · تتضمّن ملاحظات الدفعات');
+      if(!a.complete)note.push('الأرقام أدناه تخصّ الحركات المختارة فقط.');
+      if(a.deliveries||a.returns){
+        note.push('التسليمات ('+a.deliveries+')  '+balance(a.charged)+'  ·  المرتجعات ('+a.returns+')  '+isolate(balance(a.reversed))+'  ·  صافي المطلوب '+balance(a.netOwed));
+        note.push('صافي أجور التوصيل لك '+isolate(balance(a.fees))+' خارج المطلوب  ·  فرق الفعلي عن المثبّت '+isolate(signed(a.variance)));
+      }
+      if(a.complete&&end!==a.account)note.push('رصيد الحساب الآن '+balance(a.account)+' '+f.currency);
+      const final=a.complete?'رصيدك في نهاية الفترة':'صافي الحركات المعروضة';
+      return {title,end,figures,note,final,value:a.complete?end:a.net};
+    }
     const title=a.complete?(end<0?'المبلغ المطلوب منكِ':end===0?'الحساب متوازن':'المبلغ المتبقّي لكِ'):'رصيد كامل الحساب الآن';
     const figures=a.complete?
       [['رصيد سابق',a.opening,ink],['صافي أرباحكِ',a.netProfit,a.netProfit<0?red:green],['دفعات استلمتِها',-a.paid,blue],['رصيد آخر الفترة',end,ink]]:
@@ -53,7 +72,7 @@ globalThis.StatementFiles=(()=>{
     const amount=n=>`<bdi dir="ltr">${balance(n)}</bdi>`;
     return `<div class="ms-doc ms-simple" dir="rtl">
       <div class="ms-brand">${validLogo(f.logo)?`<img src="${f.logo}" alt="شعار الشركة">`:''}${esc(f.title)}</div>
-      <div class="ms-head"><div>كشف حساب المسوّقة<strong>${esc(f.name)}</strong></div>
+      <div class="ms-head"><div>كشف حساب ${audience(f)}<strong>${esc(f.name)}</strong></div>
         <div>${esc(title)}<strong>${amount(a.complete?Math.abs(end):end)} ${esc(f.currency)}</strong></div></div>
       <div class="ms-equation">${figures.map(([l,n,c],i)=>`<div><span>${operators[i]}${esc(l)}</span><strong style="color:${c}">${amount(n)}</strong></div>`).join('')}</div>
       ${note.map(t=>`<p class="ms-note">${esc(t)}</p>`).join('')}
@@ -91,7 +110,7 @@ globalThis.StatementFiles=(()=>{
       if(line)lines.push(line);
       return lines;
     }
-    const scopeLines=wrap(f.scope,665);
+    const scopeLines=wrap(f.scope+(a.captain?'  ·  من الأقدم إلى الأحدث':''),665);
     // Keep the complete filter description even for unusually long product names.
     if(scopeLines.length>10)scopeLines.splice(9,Infinity,scopeLines.slice(9).join(' '));
     const notes=note.flatMap(t=>wrap(t,665));
@@ -140,10 +159,10 @@ globalThis.StatementFiles=(()=>{
       const logo=validLogo(f.logo);
       if(logo)out+=`<image href="${f.logo}" x="650" y="18" width="97" height="42" preserveAspectRatio="xMaxYMid meet"/>`;
       text(f.title,logo?640:748,47,logo?326:424,17,ink,true);
-      text('كشف حساب المسوّقة · '+f.currency,46,47,255,15,muted,true,'left');
+      text('كشف حساب '+audience(f)+' · '+f.currency,46,47,255,15,muted,true,'left');
       if(!i){
         rect(45,68,704,107,'#074f49',15);
-        text('المسوّقة',726,97,300,15,'#d7eee7');
+        text(audience(f),726,97,300,15,'#d7eee7');
         text(f.name,726,144,340,26,'white',true);
         text(title,68,97,300,15,'#d7eee7',false,'left');
         number((a.complete?num(end):balance(end))+' '+f.currency,68,146,293,33,'white');
@@ -233,7 +252,7 @@ globalThis.StatementFiles=(()=>{
     if(f.simple){
       const onlyProfit=f.rows.every(r=>r.kind==='profit');
       const cols=[['when','تاريخ الحركة'],['orderNo','رقم الطلب'],['customerName','اسم الزبون'],['label','الحركة والمرجع'],
-        ['orderProfit',onlyProfit?'ربح الطلب':'ربح الطلب أو إلغاؤه'],['amount','التغيّر في الرصيد'],['before','الرصيد قبل الحركة'],['after','الرصيد بعد الحركة']]
+        ['fee','أجرة التوصيل للطلب'],['orderProfit',onlyProfit?'ربح الطلب':'ربح الطلب أو إلغاؤه'],['amount','التغيّر في الرصيد'],['before','الرصيد قبل الحركة'],['after','الرصيد بعد الحركة']]
         .filter(([key])=>!(onlyProfit&&key==='amount')&&f.rows.some(r=>r[key]!=null));
       return [...meta(f).map(v=>[v]),...f.totals.map(([k,n])=>[k,n/100]),[],
         [...cols.map(([,title])=>title),'التفاصيل'],
